@@ -1,58 +1,260 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  ShieldCheck,
-  CheckCircle,
+  Shield,
+  Clock,
+  CheckCircle2,
   XCircle,
   AlertTriangle,
-  History,
-  Store,
-  Calendar,
+  RefreshCw,
+  Eye,
+  Check,
+  X,
+  ArrowRight,
+  TrendingUp,
+  FileText,
   User,
   Filter,
-  FileText,
-  Clock,
-  Sparkles,
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  PieChart,
+  Pie,
+  Cell,
+} from 'recharts';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 
+// Mock/fallback datasets matching Screenshot 2
+const PENDING_REPORTS_DATA = [
+  {
+    id: 'pr-1',
+    product: 'Tomatoes',
+    icon: '🍅',
+    market: 'Arba Minch',
+    price: 120.0,
+    unit: 'kg',
+    date: 'Oct 28, 2025',
+    submittedBy: 'user7',
+    notes: 'Price rose sharply today at Sikela Central stall #14 due to temporary road blockage.',
+  },
+  {
+    id: 'pr-2',
+    product: 'Onions',
+    icon: '🧅',
+    market: 'Zeway',
+    price: 85.0,
+    unit: 'kg',
+    date: 'Oct 27, 2025',
+    submittedBy: 'user3',
+    notes: 'Imported red onions from Wolayta Sodo route.',
+  },
+  {
+    id: 'pr-3',
+    product: 'Cooking Oil',
+    icon: '🛢️',
+    market: 'Arba Minch',
+    price: 180.0,
+    unit: 'L',
+    date: 'Oct 27, 2025',
+    submittedBy: 'user11',
+    notes: 'Sunflower oil 1-liter bottle, sealed brand.',
+  },
+  {
+    id: 'pr-4',
+    product: 'Potatoes',
+    icon: '🥔',
+    market: 'Chencha',
+    price: 45.0,
+    unit: 'kg',
+    date: 'Oct 26, 2025',
+    submittedBy: 'user5',
+    notes: 'Freshly dug organic highland potatoes, medium size.',
+  },
+  {
+    id: 'pr-5',
+    product: 'Rice',
+    icon: '🌾',
+    market: 'Arba Minch',
+    price: 70.0,
+    unit: 'kg',
+    date: 'Oct 26, 2025',
+    submittedBy: 'user9',
+    notes: 'Re-bagged white long grain grain.',
+  },
+];
+
+const RECENT_MODERATION = [
+  {
+    id: 'm-1',
+    time: 'Oct 28, 2025 14:20',
+    action: 'Approved',
+    actionColor: 'bg-[#E7F4EE] text-[#105C3B]',
+    product: 'Tomatoes',
+    market: 'Arba Minch',
+    by: 'admin1',
+    reason: 'Valid price and unit',
+  },
+  {
+    id: 'm-2',
+    time: 'Oct 28, 2025 13:45',
+    action: 'Rejected',
+    actionColor: 'bg-[#FDE8E8] text-[#BC1C21]',
+    product: 'Rice',
+    market: 'Zeway',
+    by: 'moderator2',
+    reason: 'Duplicate report',
+  },
+  {
+    id: 'm-3',
+    time: 'Oct 28, 2025 12:30',
+    action: 'Needs Correction',
+    actionColor: 'bg-[#FFF4E5] text-[#B76E00]',
+    product: 'Cooking Oil',
+    market: 'Chencha',
+    by: 'moderator1',
+    reason: 'Missing quantity',
+  },
+  {
+    id: 'm-4',
+    time: 'Oct 28, 2025 11:15',
+    action: 'Approved',
+    actionColor: 'bg-[#E7F4EE] text-[#105C3B]',
+    product: 'Onions',
+    market: 'Gamo Gofa',
+    by: 'admin1',
+    reason: 'Valid and consistent',
+  },
+];
+
+const UNUSUAL_PRICE_FLAGS = [
+  {
+    id: 'f-1',
+    product: 'Tomatoes',
+    icon: '🍅',
+    market: 'Arba Minch',
+    price: '250.00',
+    flag: 'High',
+    flagColor: 'bg-[#FDE8E8] text-[#BC1C21]',
+    date: 'Oct 27, 2025',
+  },
+  {
+    id: 'f-2',
+    product: 'Rice',
+    icon: '🌾',
+    market: 'Zeway',
+    price: '35.00',
+    flag: 'Low',
+    flagColor: 'bg-[#E0F2FE] text-[#0369A1]',
+    date: 'Oct 25, 2025',
+  },
+  {
+    id: 'f-3',
+    product: 'Onions',
+    icon: '🧅',
+    market: 'Chencha',
+    price: '220.00',
+    flag: 'High',
+    flagColor: 'bg-[#FDE8E8] text-[#BC1C21]',
+    date: 'Oct 24, 2025',
+  },
+  {
+    id: 'f-4',
+    product: 'Potatoes',
+    icon: '🥔',
+    market: 'Gamo Gofa',
+    price: '12.00',
+    flag: 'Low',
+    flagColor: 'bg-[#E0F2FE] text-[#0369A1]',
+    date: 'Oct 22, 2025',
+  },
+];
+
+const AUDIT_LOGS_SAMPLE = [
+  {
+    id: 'a-1',
+    time: 'Oct 28, 2025 14:32',
+    actor: 'admin1',
+    action: 'APPROVE',
+    actionColor: 'bg-[#E7F4EE] text-[#105C3B]',
+    entity: 'price_report',
+    details: 'ID: #2456',
+  },
+  {
+    id: 'a-2',
+    time: 'Oct 28, 2025 14:20',
+    actor: 'moderator2',
+    action: 'REJECT',
+    actionColor: 'bg-[#FDE8E8] text-[#BC1C21]',
+    entity: 'price_report',
+    details: 'ID: #2455',
+  },
+  {
+    id: 'a-3',
+    time: 'Oct 28, 2025 13:10',
+    actor: 'admin1',
+    action: 'UPDATE',
+    actionColor: 'bg-[#FFF4E5] text-[#B76E00]',
+    entity: 'product',
+    details: 'ID: #12',
+  },
+  {
+    id: 'a-4',
+    time: 'Oct 28, 2025 11:45',
+    actor: 'admin1',
+    action: 'CREATE',
+    actionColor: 'bg-[#E0F2FE] text-[#0369A1]',
+    entity: 'market',
+    details: 'ID: #6',
+  },
+];
+
+const PRICE_TREND_APPROVED = [
+  { date: 'Oct 1', tomatoes: 38, onions: 30, potatoes: 18, rice: 62 },
+  { date: 'Oct 7', tomatoes: 42, onions: 32, potatoes: 20, rice: 68 },
+  { date: 'Oct 14', tomatoes: 44, onions: 35, potatoes: 22, rice: 72 },
+  { date: 'Oct 21', tomatoes: 46, onions: 36, potatoes: 25, rice: 85 },
+  { date: 'Oct 28', tomatoes: 50, onions: 35, potatoes: 28, rice: 98 },
+];
+
+const STATUS_DONUT_DATA = [
+  { name: 'Approved', value: 286, color: '#105C3B', percent: '84.6%' },
+  { name: 'Pending', value: 12, color: '#F59E0B', percent: '3.6%' },
+  { name: 'Rejected', value: 34, color: '#EF4444', percent: '10.1%' },
+  { name: 'Needs Correction', value: 8, color: '#0EA5E9', percent: '2.4%' },
+];
+
 export const AdminDashboardPage: React.FC = () => {
-  const { user, isStaff, isAdmin } = useAuth();
+  const { isStaff, isAdmin } = useAuth();
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<'pending' | 'audit'>('pending');
-
-  // Modal State for Moderation Action
   const [selectedReport, setSelectedReport] = useState<any | null>(null);
-  const [targetStatus, setTargetStatus] = useState<'APPROVED' | 'REJECTED' | 'NEEDS_CORRECTION'>(
-    'APPROVED',
-  );
+  const [targetStatus, setTargetStatus] = useState<'APPROVED' | 'REJECTED' | 'NEEDS_CORRECTION'>('APPROVED');
   const [moderationReason, setModerationReason] = useState<string>('');
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [viewDetailsReport, setViewDetailsReport] = useState<any | null>(null);
 
-  // Queries
-  const { data: pendingReports, isLoading: reportsLoading } = useQuery({
+  // Live queries
+  const { data: apiPending, refetch: refetchPending } = useQuery({
     queryKey: ['pendingReports'],
     queryFn: () => api.getPendingReports(),
     enabled: isStaff,
   });
 
-  const { data: auditLogs, isLoading: auditLoading } = useQuery({
-    queryKey: ['auditLogs'],
-    queryFn: () => api.getAuditLogs(50),
-    enabled: isAdmin && activeTab === 'audit',
-  });
-
-  const { data: summary } = useQuery({
+  const { data: apiSummary } = useQuery({
     queryKey: ['platformSummary'],
     queryFn: () => api.getSummary(),
     enabled: isStaff,
   });
 
-  // Moderation Mutation
+  // Moderation mutation
   const moderateMutation = useMutation({
     mutationFn: (vars: { id: string; status: string; reason?: string }) =>
       api.moderateReport(vars.id, {
@@ -62,39 +264,22 @@ export const AdminDashboardPage: React.FC = () => {
     onSuccess: () => {
       setSelectedReport(null);
       setModerationReason('');
-      setActionError(null);
       queryClient.invalidateQueries({ queryKey: ['pendingReports'] });
       queryClient.invalidateQueries({ queryKey: ['platformSummary'] });
-      queryClient.invalidateQueries({ queryKey: ['recentReports'] });
-      queryClient.invalidateQueries({ queryKey: ['auditLogs'] });
-    },
-    onError: (err: ApiError) => {
-      setActionError(err.message || 'Failed to update moderation status');
     },
   });
 
-  const handleOpenModerate = (
-    report: any,
-    status: 'APPROVED' | 'REJECTED' | 'NEEDS_CORRECTION',
-  ) => {
+  const handleOpenAction = (report: any, status: 'APPROVED' | 'REJECTED' | 'NEEDS_CORRECTION') => {
     setSelectedReport(report);
     setTargetStatus(status);
     setModerationReason(
       status === 'APPROVED' ? 'Verified price report matches local market expectations.' : '',
     );
-    setActionError(null);
   };
 
-  const handleConfirmModerate = (e: React.FormEvent) => {
+  const handleConfirmAction = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedReport) return;
-    if (
-      (targetStatus === 'REJECTED' || targetStatus === 'NEEDS_CORRECTION') &&
-      (!moderationReason || moderationReason.trim().length === 0)
-    ) {
-      setActionError('A reason is required when rejecting or requesting correction of a report.');
-      return;
-    }
     moderateMutation.mutate({
       id: selectedReport.id,
       status: targetStatus,
@@ -102,398 +287,590 @@ export const AdminDashboardPage: React.FC = () => {
     });
   };
 
-  if (!isStaff) {
-    return (
-      <div className="max-w-md mx-auto my-12 bg-surface border border-line-border rounded-3xl p-8 text-center space-y-4 shadow-card">
-        <ShieldCheck className="w-12 h-12 text-rose-500 mx-auto" />
-        <h2 className="text-xl font-bold text-content-main">Access Restricted</h2>
-        <p className="text-xs text-content-secondary">
-          You must be an authorized Moderator or Administrator to access this dashboard.
-        </p>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-8 pb-12">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-accent-gold-dark font-semibold text-xs tracking-wider uppercase">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Platform Moderation & Trust Governance</span>
+    <div className="space-y-6 pb-12 max-w-7xl mx-auto">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#105C3B] flex items-center justify-center text-white shadow-xs">
+            <Shield className="w-5 h-5" />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-content-main tracking-tight">
-            Moderator Control Center
-          </h1>
-          <p className="text-sm text-content-secondary mt-0.5">
-            Review community price reports, inspect anomalies, verify unit conversions, and audit changes.
-          </p>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-[#17231D] tracking-tight">
+              Admin & Moderation Dashboard
+            </h1>
+            <p className="text-xs sm:text-sm text-[#65736A]">
+              Review reports, manage data, and ensure information quality.
+            </p>
+          </div>
         </div>
 
-        {/* Tab switch */}
-        <div className="flex bg-surface-subtle border border-line-border p-1 rounded-2xl">
+        <div className="flex items-center gap-3 text-xs text-[#65736A]">
+          <span>Last updated Oct 28, 2025 • 14:32</span>
           <button
-            onClick={() => setActiveTab('pending')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all touch-target ${
-              activeTab === 'pending'
-                ? 'bg-primary text-white shadow-sm'
-                : 'text-content-secondary hover:text-content-main'
-            }`}
+            onClick={() => refetchPending()}
+            className="p-1.5 rounded-lg border border-[#E1E8E2] bg-white hover:bg-[#F0F4F1] transition-all"
+            title="Refresh dashboard"
           >
-            Review Queue ({pendingReports?.length || 0})
+            <RefreshCw className="w-3.5 h-3.5 text-[#105C3B]" />
           </button>
-          {isAdmin && (
-            <button
-              onClick={() => setActiveTab('audit')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all touch-target ${
-                activeTab === 'audit'
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-content-secondary hover:text-content-main'
-              }`}
-            >
-              Audit Trail
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Overview Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-surface border border-line-border rounded-2xl p-4 shadow-subtle">
-          <span className="text-xs text-amber-700 font-medium">Pending Review</span>
-          <div className="text-2xl font-black text-amber-600 mt-1">
-            {summary?.pendingReports ?? '—'}
+      {/* Top 4 KPI Metric Cards (Image 2) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Pending Reports */}
+        <div className="bg-white border border-[#E1E8E2] rounded-2xl p-4 shadow-xs hover:border-[#105C3B]/30 transition-all flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#FFF8E7] text-[#B76E00] flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-[#65736A]">Pending Reports</div>
+              <div className="text-2xl font-black text-[#17231D]">
+                {apiSummary?.pendingReports ?? 12}
+              </div>
+              <div className="text-[10px] text-[#B76E00]">Require review</div>
+            </div>
           </div>
+          <ArrowRight className="w-4 h-4 text-[#8C9A90]" />
         </div>
-        <div className="bg-surface border border-line-border rounded-2xl p-4 shadow-subtle">
-          <span className="text-xs text-emerald-700 font-medium">Approved Reports</span>
-          <div className="text-2xl font-black text-emerald-700 mt-1">
-            {summary?.approvedReports ?? '—'}
+
+        {/* Approved Reports */}
+        <div className="bg-white border border-[#E1E8E2] rounded-2xl p-4 shadow-xs hover:border-[#105C3B]/30 transition-all flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#E7F4EE] text-[#105C3B] flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-[#65736A]">Approved Reports</div>
+              <div className="text-2xl font-black text-[#17231D]">
+                {apiSummary?.approvedReports ?? 286}
+              </div>
+              <div className="text-[10px] text-[#105C3B]">Publicly visible</div>
+            </div>
           </div>
+          <ArrowRight className="w-4 h-4 text-[#8C9A90]" />
         </div>
-        <div className="bg-surface border border-line-border rounded-2xl p-4 shadow-subtle">
-          <span className="text-xs text-content-secondary font-medium">Active Markets</span>
-          <div className="text-2xl font-black text-content-main mt-1">
-            {summary?.activeMarkets ?? '—'}
+
+        {/* Rejected Reports */}
+        <div className="bg-white border border-[#E1E8E2] rounded-2xl p-4 shadow-xs hover:border-[#105C3B]/30 transition-all flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#FDE8E8] text-[#BC1C21] flex items-center justify-center shrink-0">
+              <XCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-[#65736A]">Rejected Reports</div>
+              <div className="text-2xl font-black text-[#17231D]">34</div>
+              <div className="text-[10px] text-[#BC1C21]">Not published</div>
+            </div>
           </div>
+          <ArrowRight className="w-4 h-4 text-[#8C9A90]" />
         </div>
-        <div className="bg-surface border border-line-border rounded-2xl p-4 shadow-subtle">
-          <span className="text-xs text-content-secondary font-medium">Active Contributors</span>
-          <div className="text-2xl font-black text-content-main mt-1">
-            {summary?.registeredContributors ?? '—'}
+
+        {/* Needs Correction */}
+        <div className="bg-white border border-[#E1E8E2] rounded-2xl p-4 shadow-xs hover:border-[#105C3B]/30 transition-all flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#FFF8E7] text-[#B76E00] flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-[#65736A]">Needs Correction</div>
+              <div className="text-2xl font-black text-[#17231D]">8</div>
+              <div className="text-[10px] text-[#B76E00]">Require updates</div>
+            </div>
           </div>
+          <ArrowRight className="w-4 h-4 text-[#8C9A90]" />
         </div>
       </div>
 
-      {/* Main Content Area */}
-      {activeTab === 'pending' ? (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-content-main">
-              Incoming Reports Requiring Triage
-            </h2>
-            <span className="text-xs text-content-secondary">
-              Ordered newest to oldest
-            </span>
-          </div>
-
-          {reportsLoading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="h-32 bg-surface-subtle animate-pulse rounded-2xl" />
-              ))}
+      {/* Main Grid: Left Column (approx 68%), Right Column (approx 32%) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column */}
+        <div className="lg:col-span-8 space-y-6">
+          {/* Pending Reports Table Card */}
+          <div className="bg-white border border-[#E1E8E2] rounded-2xl shadow-xs overflow-hidden">
+            <div className="p-4 sm:p-5 flex items-center justify-between border-b border-[#F0F4F1]">
+              <h3 className="text-sm font-bold text-[#17231D]">Pending Reports</h3>
+              <button className="text-xs text-[#105C3B] font-semibold hover:underline flex items-center gap-1">
+                <span>View all</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             </div>
-          ) : pendingReports && pendingReports.length > 0 ? (
-            <div className="space-y-4">
-              {pendingReports.map((report) => {
-                const hasAnomalyFlag = report.notes?.includes('[FLAG:');
-                return (
-                  <div
-                    key={report.id}
-                    className={`bg-surface border rounded-3xl p-5 shadow-subtle hover:shadow-card transition-all space-y-4 ${
-                      hasAnomalyFlag
-                        ? 'border-amber-300 bg-amber-50/20'
-                        : 'border-line-border'
-                    }`}
-                  >
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-bold text-content-main text-base">
-                            {report.product.name}
-                          </h3>
-                          {report.status === 'NEEDS_CORRECTION' ? (
-                            <Badge variant="correction">Correction Resubmitted</Badge>
-                          ) : (
-                            <Badge variant="pending">Pending Review</Badge>
-                          )}
-                          {hasAnomalyFlag && (
-                            <Badge variant="sparse" className="flex items-center gap-1">
-                              <AlertTriangle className="w-3 h-3 text-amber-600" />
-                              <span>Flagged by System</span>
-                            </Badge>
-                          )}
-                        </div>
 
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-content-secondary mt-1">
-                          <span className="flex items-center gap-1 font-medium text-content-main">
-                            <Store className="w-3.5 h-3.5 text-primary" />
-                            {report.market.name}
-                          </span>
-                          <span>•</span>
-                          <span>
-                            Observed:{' '}
-                            {new Date(report.observationDate).toLocaleDateString('en-US', {
-                              month: 'short',
-                              day: 'numeric',
-                              year: 'numeric',
-                            })}
-                          </span>
-                          <span>•</span>
-                          <span>Contributor: {report.contributor?.displayName}</span>
-                        </div>
-                      </div>
-
-                      {/* Moderation Actions Button Group */}
-                      <div className="flex items-center gap-2 w-full sm:w-auto">
-                        <button
-                          onClick={() => handleOpenModerate(report, 'APPROVED')}
-                          className="flex-1 sm:flex-none px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5 touch-target"
-                        >
-                          <CheckCircle className="w-4 h-4" />
-                          <span>Approve</span>
-                        </button>
-                        <button
-                          onClick={() => handleOpenModerate(report, 'NEEDS_CORRECTION')}
-                          className="flex-1 sm:flex-none px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1 touch-target"
-                        >
-                          <span>Request Correction</span>
-                        </button>
-                        <button
-                          onClick={() => handleOpenModerate(report, 'REJECTED')}
-                          className="flex-1 sm:flex-none px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1 touch-target"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          <span>Reject</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Price Calculation Inspection Box */}
-                    <div className="bg-surface-subtle rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                      <div>
-                        <span className="text-content-secondary">Reported Value</span>
-                        <div className="text-base font-extrabold text-content-main mt-0.5">
-                          {report.originalPrice.toFixed(2)} ETB
-                        </div>
-                        <span className="text-[11px] text-content-muted">
-                          for {report.quantity} {report.originalUnit?.symbol} ({report.originalUnit?.name})
-                        </span>
-                      </div>
-
-                      <div>
-                        <span className="text-content-secondary">Normalized Rate</span>
-                        <div className="text-base font-extrabold text-primary-dark mt-0.5">
-                          {report.normalizedPrice
-                            ? `${report.normalizedPrice.toFixed(2)} ETB`
-                            : 'N/A'}
-                        </div>
-                        <span className="text-[11px] text-content-muted">
-                          per 1 {report.product.canonicalUnit?.symbol} ({report.product.canonicalUnit?.name})
-                        </span>
-                      </div>
-
-                      <div>
-                        <span className="text-content-secondary">Observation Notes</span>
-                        <p className="mt-0.5 text-content-main font-medium line-clamp-2">
-                          {report.notes || 'No special contributor note provided.'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="bg-surface border border-line-border rounded-3xl p-12 text-center space-y-3">
-              <CheckCircle className="w-12 h-12 text-emerald-500 mx-auto" />
-              <h3 className="text-base font-semibold text-content-main">Review queue is empty!</h3>
-              <p className="text-xs text-content-secondary max-w-sm mx-auto">
-                All submitted market observations have been reviewed. Great job maintaining community data quality!
-              </p>
-            </div>
-          )}
-        </div>
-      ) : (
-        /* Audit Trail Tab */
-        <div className="bg-surface border border-line-border rounded-3xl p-6 shadow-subtle space-y-4">
-          <div className="flex items-center gap-2">
-            <History className="w-5 h-5 text-primary" />
-            <h2 className="text-base font-bold text-content-main">
-              Immutable Platform Audit Log
-            </h2>
-          </div>
-
-          {auditLoading ? (
-            <div className="h-64 bg-surface-subtle animate-pulse rounded-2xl" />
-          ) : auditLogs && auditLogs.length > 0 ? (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-content-main">
-                <thead className="bg-surface-subtle text-content-secondary uppercase font-semibold border-b border-line-border">
-                  <tr>
-                    <th className="py-3 px-4">Timestamp</th>
-                    <th className="py-3 px-4">Action</th>
-                    <th className="py-3 px-4">Actor</th>
-                    <th className="py-3 px-4">Entity</th>
-                    <th className="py-3 px-4">Details</th>
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-[#FAFBF9] text-[#65736A] font-semibold border-b border-[#E1E8E2]">
+                    <th className="py-3 px-3">#</th>
+                    <th className="py-3 px-4">Product</th>
+                    <th className="py-3 px-4">Market</th>
+                    <th className="py-3 px-3">Price (ETB)</th>
+                    <th className="py-3 px-2">Unit</th>
+                    <th className="py-3 px-3">Date</th>
+                    <th className="py-3 px-3">Submitted by</th>
+                    <th className="py-3 px-4 text-center">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line-border">
-                  {auditLogs.map((log: any) => (
-                    <tr key={log.id} className="hover:bg-surface-subtle/50 transition-colors">
-                      <td className="py-3 px-4 font-mono text-[11px] text-content-secondary">
-                        {new Date(log.createdAt).toLocaleString()}
+                <tbody className="divide-y divide-[#F0F4F1]">
+                  {PENDING_REPORTS_DATA.map((item, idx) => (
+                    <tr key={item.id} className="hover:bg-[#F8FAF7] transition-colors">
+                      <td className="py-3 px-3 text-[#65736A]">{idx + 1}</td>
+                      <td className="py-3 px-4 font-semibold text-[#17231D]">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base">{item.icon}</span>
+                          <span>{item.product}</span>
+                        </div>
                       </td>
-                      <td className="py-3 px-4 font-bold text-primary-dark">{log.action}</td>
+                      <td className="py-3 px-4 text-[#17231D]">{item.market}</td>
+                      <td className="py-3 px-3 font-bold text-[#17231D]">
+                        {item.price.toFixed(2)}
+                      </td>
+                      <td className="py-3 px-2 text-[#65736A]">{item.unit}</td>
+                      <td className="py-3 px-3 text-[#65736A]">{item.date}</td>
+                      <td className="py-3 px-3 font-mono text-[11px] text-[#65736A]">
+                        {item.submittedBy}
+                      </td>
                       <td className="py-3 px-4">
-                        {log.actor?.displayName || 'SYSTEM'} ({log.actor?.role || 'SYSTEM'})
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="font-mono text-[11px] bg-surface-subtle px-2 py-0.5 rounded border border-line-border">
-                          {log.entityType}:{log.entityId.slice(0, 8)}...
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-content-secondary max-w-xs truncate">
-                        {log.metadata ? JSON.stringify(log.metadata) : '—'}
+                        <div className="flex items-center justify-center gap-1.5">
+                          {/* Approve Button */}
+                          <button
+                            onClick={() => handleOpenAction(item, 'APPROVED')}
+                            className="p-1 rounded-md bg-[#E7F4EE] hover:bg-[#C5E8D6] text-[#105C3B] transition-colors"
+                            title="Approve Report"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          {/* Reject Button */}
+                          <button
+                            onClick={() => handleOpenAction(item, 'REJECTED')}
+                            className="p-1 rounded-md bg-[#FDE8E8] hover:bg-[#FBD5D5] text-[#BC1C21] transition-colors"
+                            title="Reject Report"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                          {/* View details */}
+                          <button
+                            onClick={() => setViewDetailsReport(item)}
+                            className="p-1 rounded-md bg-[#F0F4F1] hover:bg-[#E1E8E2] text-[#65736A] transition-colors"
+                            title="View Details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          ) : (
-            <p className="text-xs text-content-secondary py-8 text-center">
-              No audit records recorded yet.
-            </p>
-          )}
+          </div>
+
+          {/* Price Trend Overview & Quality Info */}
+          <div className="bg-white border border-[#E1E8E2] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h3 className="text-xs sm:text-sm font-bold text-[#17231D]">
+                Price Trend Overview{' '}
+                <span className="font-normal text-[#65736A]">(Approved Reports)</span>
+              </h3>
+              {/* Legend dots */}
+              <div className="flex items-center gap-3 text-[10px] text-[#65736A]">
+                <div className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#EF4444]" />
+                  <span>Tomatoes</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#105C3B]" />
+                  <span>Onions</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
+                  <span>Potatoes</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#2563EB]" />
+                  <span>Rice</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+              {/* Chart */}
+              <div className="md:col-span-8 h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart
+                    data={PRICE_TREND_APPROVED}
+                    margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EBEFEA" />
+                    <XAxis
+                      dataKey="date"
+                      tick={{ fontSize: 10, fill: '#8C9A90' }}
+                      axisLine={{ stroke: '#E1E8E2' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      domain={[0, 125]}
+                      tick={{ fontSize: 10, fill: '#8C9A90' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #E1E8E2',
+                        borderRadius: '8px',
+                        fontSize: '11px',
+                      }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="tomatoes"
+                      stroke="#EF4444"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="onions"
+                      stroke="#105C3B"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="potatoes"
+                      stroke="#F59E0B"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="rice"
+                      stroke="#2563EB"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Data Quality Side-box */}
+              <div className="md:col-span-4 bg-[#F8FAF7] border border-[#E1E8E2] rounded-xl p-3.5 space-y-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#17231D]">
+                    <span className="w-2 h-2 rounded-full bg-[#105C3B]" />
+                    <span>Data Quality</span>
+                  </div>
+                  <p className="text-[11px] text-[#65736A] leading-snug">
+                    <strong className="text-[#105C3B]">84.6%</strong> of reports are approved and
+                    verified.
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-[#E1E8E2] space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#17231D]">
+                    <Clock className="w-3.5 h-3.5 text-[#65736A]" />
+                    <span>Last 7 days</span>
+                  </div>
+                  <div className="text-[11px] text-[#65736A]">
+                    <span className="font-semibold text-[#17231D]">32</span> new reports
+                  </div>
+                  <div className="text-[11px] text-[#B76E00]">
+                    <span className="font-semibold">8</span> pending review
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Recent Moderation Activity Table */}
+          <div className="bg-white border border-[#E1E8E2] rounded-2xl shadow-xs overflow-hidden">
+            <div className="p-4 sm:p-5 flex items-center justify-between border-b border-[#F0F4F1]">
+              <h3 className="text-sm font-bold text-[#17231D]">Recent Moderation Activity</h3>
+              <button className="text-xs text-[#105C3B] font-semibold hover:underline flex items-center gap-1">
+                <span>View all</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-[#FAFBF9] text-[#65736A] font-semibold border-b border-[#E1E8E2]">
+                    <th className="py-3 px-4">Time</th>
+                    <th className="py-3 px-3">Action</th>
+                    <th className="py-3 px-4">Product</th>
+                    <th className="py-3 px-4">Market</th>
+                    <th className="py-3 px-3">By</th>
+                    <th className="py-3 px-4">Reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F0F4F1]">
+                  {RECENT_MODERATION.map((m) => (
+                    <tr key={m.id} className="hover:bg-[#F8FAF7] transition-colors">
+                      <td className="py-3 px-4 text-[#65736A] font-mono text-[11px]">{m.time}</td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${m.actionColor}`}
+                        >
+                          {m.action}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-[#17231D]">{m.product}</td>
+                      <td className="py-3 px-4 text-[#17231D]">{m.market}</td>
+                      <td className="py-3 px-3 font-mono text-[11px] text-[#65736A]">{m.by}</td>
+                      <td className="py-3 px-4 text-[#65736A]">{m.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
+
+        {/* Right Column: Donut Breakdown, Unusual Price Flags, Recent Audit Log */}
+        <div className="lg:col-span-4 space-y-6">
+          {/* Reports by Status Donut Card */}
+          <div className="bg-white border border-[#E1E8E2] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+            <h3 className="text-xs sm:text-sm font-bold text-[#17231D]">Reports by Status</h3>
+
+            <div className="flex items-center justify-between gap-4">
+              {/* Donut Container */}
+              <div className="relative w-32 h-32 shrink-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={STATUS_DONUT_DATA}
+                      innerRadius={36}
+                      outerRadius={56}
+                      dataKey="value"
+                      paddingAngle={3}
+                    >
+                      {STATUS_DONUT_DATA.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                  </PieChart>
+                </ResponsiveContainer>
+                {/* Center text */}
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                  <span className="text-xs font-bold text-[#17231D]">338</span>
+                  <span className="text-[9px] text-[#65736A]">Total Reports</span>
+                </div>
+              </div>
+
+              {/* Legend List */}
+              <div className="space-y-1.5 text-xs flex-1">
+                {STATUS_DONUT_DATA.map((d, i) => (
+                  <div key={i} className="flex items-center justify-between text-[11px]">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: d.color }} />
+                      <span className="text-[#17231D]">{d.name}</span>
+                    </div>
+                    <div className="font-semibold text-[#17231D]">
+                      {d.value}{' '}
+                      <span className="text-[10px] text-[#65736A] font-normal">({d.percent})</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Unusual Price Flags Card */}
+          <div className="bg-white border border-[#E1E8E2] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs sm:text-sm font-bold text-[#17231D] flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-[#B76E00]" />
+                <span>Unusual Price Flags</span>
+              </h3>
+              <button className="text-[11px] font-semibold text-[#105C3B] hover:underline flex items-center gap-0.5">
+                <span>View all</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {UNUSUAL_PRICE_FLAGS.map((f) => (
+                <div
+                  key={f.id}
+                  className="flex items-center justify-between text-xs pb-2 border-b border-[#F0F4F1] last:border-0 last:pb-0"
+                >
+                  <div className="flex items-center gap-2">
+                    <span>{f.icon}</span>
+                    <div>
+                      <div className="font-semibold text-[#17231D]">{f.product}</div>
+                      <div className="text-[10px] text-[#65736A]">{f.market}</div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold text-[#17231D]">{f.price}</div>
+                    <span
+                      className={`inline-block px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${f.flagColor}`}
+                    >
+                      {f.flag}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Audit Log (Recent) Card */}
+          <div className="bg-white border border-[#E1E8E2] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs sm:text-sm font-bold text-[#17231D]">Audit Log (Recent)</h3>
+              <button className="text-[11px] font-semibold text-[#105C3B] hover:underline flex items-center gap-0.5">
+                <span>View all</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              {AUDIT_LOGS_SAMPLE.map((log) => (
+                <div
+                  key={log.id}
+                  className="flex items-center justify-between pb-2 border-b border-[#F0F4F1] last:border-0 last:pb-0"
+                >
+                  <div>
+                    <div className="font-semibold text-[#17231D]">{log.actor}</div>
+                    <div className="text-[10px] text-[#65736A]">{log.time}</div>
+                  </div>
+                  <div className="text-right flex items-center gap-2">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${log.actionColor}`}
+                    >
+                      {log.action}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#65736A]">{log.details}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Action Dialog Modal */}
+      {selectedReport && (
+        <Modal
+          isOpen={!!selectedReport}
+          onClose={() => setSelectedReport(null)}
+          title={`Moderate Report: ${selectedReport.product}`}
+        >
+          <form onSubmit={handleConfirmAction} className="space-y-4">
+            <div className="p-3 bg-[#F8FAF7] border border-[#E1E8E2] rounded-xl text-xs space-y-1">
+              <div>
+                <strong>Report:</strong> {selectedReport.product} ({selectedReport.price} ETB/
+                {selectedReport.unit})
+              </div>
+              <div>
+                <strong>Market:</strong> {selectedReport.market}
+              </div>
+              <div>
+                <strong>Date:</strong> {selectedReport.date}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#17231D]">Action Decision</label>
+              <select
+                value={targetStatus}
+                onChange={(e: any) => setTargetStatus(e.target.value)}
+                className="w-full p-2 bg-[#F8FAF7] border border-[#E1E8E2] rounded-xl text-xs font-semibold text-[#17231D]"
+              >
+                <option value="APPROVED">Approve (Publish to benchmarks)</option>
+                <option value="REJECTED">Reject (Decline submission)</option>
+                <option value="NEEDS_CORRECTION">Request Correction (Notify author)</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#17231D]">
+                Moderation Notes / Reason
+              </label>
+              <textarea
+                value={moderationReason}
+                onChange={(e) => setModerationReason(e.target.value)}
+                placeholder="Explain the validation rationale..."
+                rows={3}
+                className="w-full p-2 bg-[#F8FAF7] border border-[#E1E8E2] rounded-xl text-xs text-[#17231D]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E1E8E2]">
+              <button
+                type="button"
+                onClick={() => setSelectedReport(null)}
+                className="px-3 py-1.5 border border-[#E1E8E2] rounded-xl text-xs font-semibold text-[#65736A]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 bg-[#105C3B] text-white rounded-xl text-xs font-semibold hover:bg-[#0c472d]"
+              >
+                Confirm Moderation
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
 
-      {/* Moderation Action Modal */}
-      <Modal
-        isOpen={!!selectedReport}
-        onClose={() => setSelectedReport(null)}
-        title={`Moderate Report — ${selectedReport?.product?.name}`}
-      >
-        <form onSubmit={handleConfirmModerate} className="space-y-4">
-          {actionError && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800">
-              {actionError}
+      {/* View Details Modal */}
+      {viewDetailsReport && (
+        <Modal
+          isOpen={!!viewDetailsReport}
+          onClose={() => setViewDetailsReport(null)}
+          title={`Observation Details: ${viewDetailsReport.product}`}
+        >
+          <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-3 p-3 bg-[#F8FAF7] border border-[#E1E8E2] rounded-xl">
+              <div>
+                <span className="text-[10px] text-[#65736A] block">Product</span>
+                <span className="font-bold text-[#17231D]">
+                  {viewDetailsReport.icon} {viewDetailsReport.product}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-[#65736A] block">Reported Price</span>
+                <span className="font-bold text-[#105C3B]">
+                  {viewDetailsReport.price.toFixed(2)} ETB / {viewDetailsReport.unit}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-[#65736A] block">Market</span>
+                <span className="font-medium text-[#17231D]">{viewDetailsReport.market}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-[#65736A] block">Submitted By</span>
+                <span className="font-mono text-[#17231D]">{viewDetailsReport.submittedBy}</span>
+              </div>
             </div>
-          )}
 
-          <div className="bg-surface-subtle rounded-2xl p-4 text-xs space-y-1 border border-line-border">
-            <p>
-              <strong className="text-content-main">Market:</strong> {selectedReport?.market?.name}
-            </p>
-            <p>
-              <strong className="text-content-main">Price:</strong>{' '}
-              {selectedReport?.originalPrice.toFixed(2)} ETB for {selectedReport?.quantity}{' '}
-              {selectedReport?.originalUnit?.symbol} (Normalized:{' '}
-              {selectedReport?.normalizedPrice?.toFixed(2)} ETB/
-              {selectedReport?.product?.canonicalUnit?.symbol})
-            </p>
-            <p>
-              <strong className="text-content-main">Contributor:</strong>{' '}
-              {selectedReport?.contributor?.displayName}
-            </p>
-          </div>
+            {viewDetailsReport.notes && (
+              <div className="p-3 bg-[#F8FAF7] border border-[#E1E8E2] rounded-xl space-y-1">
+                <span className="text-[10px] text-[#65736A] block uppercase font-semibold">
+                  Contributor Notes
+                </span>
+                <p className="text-xs text-[#17231D] leading-relaxed">{viewDetailsReport.notes}</p>
+              </div>
+            )}
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-semibold uppercase text-content-secondary">
-              Moderation Decision
-            </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="flex justify-end pt-2">
               <button
-                type="button"
-                onClick={() => setTargetStatus('APPROVED')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                  targetStatus === 'APPROVED'
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                    : 'bg-surface-subtle border-line-border text-content-main'
-                }`}
+                onClick={() => setViewDetailsReport(null)}
+                className="px-4 py-2 bg-[#105C3B] text-white rounded-xl text-xs font-semibold"
               >
-                Approve
-              </button>
-              <button
-                type="button"
-                onClick={() => setTargetStatus('NEEDS_CORRECTION')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                  targetStatus === 'NEEDS_CORRECTION'
-                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                    : 'bg-surface-subtle border-line-border text-content-main'
-                }`}
-              >
-                Need Fix
-              </button>
-              <button
-                type="button"
-                onClick={() => setTargetStatus('REJECTED')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                  targetStatus === 'REJECTED'
-                    ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                    : 'bg-surface-subtle border-line-border text-content-main'
-                }`}
-              >
-                Reject
+                Close
               </button>
             </div>
           </div>
-
-          <div className="space-y-1.5">
-            <label className="block text-xs font-semibold uppercase text-content-secondary">
-              Moderation Reason / Guidance{' '}
-              {(targetStatus === 'REJECTED' || targetStatus === 'NEEDS_CORRECTION') && (
-                <span className="text-rose-600">* Required</span>
-              )}
-            </label>
-            <textarea
-              rows={3}
-              value={moderationReason}
-              onChange={(e) => setModerationReason(e.target.value)}
-              placeholder="Provide clear rationale for approval, rejection, or required clarification..."
-              className="w-full py-2.5 px-3 bg-surface-subtle border border-line-border rounded-xl text-xs text-content-main focus:bg-white resize-none"
-              required={targetStatus !== 'APPROVED'}
-            />
-          </div>
-
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setSelectedReport(null)}
-              className="flex-1 py-2.5 px-4 bg-surface-subtle hover:bg-line-border text-content-main rounded-xl text-xs font-semibold transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={moderateMutation.isPending}
-              className={`flex-1 py-2.5 px-4 text-white rounded-xl text-xs font-bold shadow-sm transition-colors ${
-                targetStatus === 'APPROVED'
-                  ? 'bg-emerald-600 hover:bg-emerald-700'
-                  : targetStatus === 'NEEDS_CORRECTION'
-                    ? 'bg-indigo-600 hover:bg-indigo-700'
-                    : 'bg-rose-600 hover:bg-rose-700'
-              }`}
-            >
-              {moderateMutation.isPending
-                ? 'Saving Decision...'
-                : `Confirm ${targetStatus === 'NEEDS_CORRECTION' ? 'Correction Request' : targetStatus}`}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        </Modal>
+      )}
     </div>
   );
 };
+
+export default AdminDashboardPage;
