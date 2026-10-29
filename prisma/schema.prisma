@@ -1,0 +1,175 @@
+// MarketLens ET — Prisma Schema
+// Ethiopian Market Price Intelligence Platform
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ReportStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  NEEDS_CORRECTION
+}
+
+enum MeasurementType {
+  MASS
+  VOLUME
+  COUNT
+}
+
+model User {
+  id            String         @id @default(uuid())
+  displayName   String
+  email         String         @unique
+  passwordHash  String
+  role          Role           @default(USER)
+  accountStatus AccountStatus  @default(ACTIVE)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  priceReports        PriceReport[] @relation("ContributorReports")
+  moderatedReports    PriceReport[] @relation("ModeratorReports")
+  auditLogs           AuditLog[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model ProductCategory {
+  id          String    @id @default(uuid())
+  name        String
+  slug        String    @unique
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  products Product[]
+
+  @@index([slug])
+}
+
+model MeasurementUnit {
+  id               String          @id @default(uuid())
+  name             String
+  symbol           String
+  measurementType  MeasurementType
+  conversionToBase Decimal         @db.Decimal(12, 6)
+  isActive         Boolean         @default(true)
+
+  canonicalProducts  Product[]     @relation("CanonicalUnit")
+  originalReports    PriceReport[] @relation("OriginalUnit")
+  normalizedReports  PriceReport[] @relation("NormalizedUnit")
+
+  @@index([measurementType])
+  @@index([symbol])
+}
+
+model Product {
+  id              String          @id @default(uuid())
+  name            String
+  slug            String          @unique
+  categoryId      String
+  category        ProductCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  description     String?
+  canonicalUnitId String
+  canonicalUnit   MeasurementUnit @relation("CanonicalUnit", fields: [canonicalUnitId], references: [id], onDelete: Restrict)
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  priceReports PriceReport[]
+
+  @@index([categoryId])
+  @@index([canonicalUnitId])
+  @@index([slug])
+  @@index([isActive])
+}
+
+model Market {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  city        String
+  region      String
+  description String?
+  latitude    Decimal? @db.Decimal(10, 7)
+  longitude   Decimal? @db.Decimal(10, 7)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  priceReports PriceReport[]
+
+  @@index([city])
+  @@index([slug])
+  @@index([isActive])
+}
+
+model PriceReport {
+  id                String          @id @default(uuid())
+  productId         String
+  product           Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  marketId          String
+  market            Market          @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  contributorId     String
+  contributor       User            @relation("ContributorReports", fields: [contributorId], references: [id], onDelete: Restrict)
+  
+  originalPrice     Decimal         @db.Decimal(12, 2)
+  originalUnitId    String
+  originalUnit      MeasurementUnit @relation("OriginalUnit", fields: [originalUnitId], references: [id], onDelete: Restrict)
+  
+  normalizedPrice   Decimal?        @db.Decimal(12, 2)
+  normalizedUnitId  String?
+  normalizedUnit    MeasurementUnit? @relation("NormalizedUnit", fields: [normalizedUnitId], references: [id], onDelete: SetNull)
+  
+  quantity          Decimal         @default(1.0) @db.Decimal(10, 3)
+  observationDate   DateTime
+  notes             String?
+  status            ReportStatus    @default(PENDING)
+  
+  moderationReason  String?
+  moderatedById     String?
+  moderatedBy       User?           @relation("ModeratorReports", fields: [moderatedById], references: [id], onDelete: SetNull)
+  moderatedAt       DateTime?
+
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([productId, marketId, status])
+  @@index([status, observationDate])
+  @@index([contributorId])
+  @@index([observationDate])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([action])
+  @@index([createdAt])
+}

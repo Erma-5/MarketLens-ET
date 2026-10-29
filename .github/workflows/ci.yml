@@ -1,0 +1,65 @@
+name: MarketLens ET CI
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  validate-and-test:
+    name: Build & Test Pipeline
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: marketlens_user
+          POSTGRES_PASSWORD: marketlens_dev_password
+          POSTGRES_DB: marketlens_et
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Monorepo Dependencies
+        run: npm ci
+
+      - name: Build Shared Package
+        run: npm run build --workspace=@marketlens/shared
+
+      - name: Generate Prisma Client
+        run: npx prisma generate --schema=./prisma/schema.prisma
+
+      - name: Run Prisma Migrations
+        env:
+          DATABASE_URL: "postgresql://marketlens_user:marketlens_dev_password@localhost:5432/marketlens_et?schema=public"
+        run: npx prisma migrate deploy --schema=./prisma/schema.prisma || true
+
+      - name: Seed Database
+        env:
+          DATABASE_URL: "postgresql://marketlens_user:marketlens_dev_password@localhost:5432/marketlens_et?schema=public"
+        run: npm run db:seed || true
+
+      - name: Run Backend Tests
+        run: npm run test --workspace=marketlens-api
+
+      - name: Run Frontend Tests
+        run: npm run test --workspace=marketlens-web
+
+      - name: Build Production Applications
+        run: npm run build
