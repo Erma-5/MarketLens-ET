@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -16,6 +16,8 @@ import {
   CheckCircle2,
   Clock,
   Layers,
+  Lock,
+  Sparkles,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -29,6 +31,8 @@ import {
   ComposedChart,
 } from 'recharts';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { SubscriptionModal } from '../components/common/SubscriptionModal';
 
 // Realistic 6-month historical timeline data matching Screenshot 5
 const HISTORY_TIMELINE_DATA = [
@@ -186,6 +190,8 @@ const RAW_OBSERVATIONS = [
 
 export const HistoryPage: React.FC = () => {
   const [searchParams] = useSearchParams();
+  const { hasActiveSubscription } = useAuth();
+  const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
 
   const [productId, setProductId] = useState<string>(searchParams.get('productId') || 'tomatoes');
   const [marketId, setMarketId] = useState<string>(searchParams.get('marketId') || 'arba-minch');
@@ -205,7 +211,7 @@ export const HistoryPage: React.FC = () => {
     queryFn: () => api.getMarkets(),
   });
 
-  const { data: historyData } = useQuery({
+  const { data: historyData, error: historyError } = useQuery({
     queryKey: ['priceHistory', productId, marketId, timeRange],
     queryFn: () =>
       api.getPriceHistory({
@@ -214,7 +220,18 @@ export const HistoryPage: React.FC = () => {
         days: timeRange === '6m' ? 180 : 30,
       }),
     enabled: !!productId && productId !== 'tomatoes',
+    retry: false,
   });
+
+  // Handle 403 / Subscription Required from backend
+  useEffect(() => {
+    if (historyError) {
+      const err = historyError as any;
+      if (err?.statusCode === 403 || err?.error === 'SubscriptionRequired' || err?.message?.includes('subscription')) {
+        setShowSubscriptionModal(true);
+      }
+    }
+  }, [historyError]);
 
   // Observations pagination
   const pageSize = 6;
@@ -238,19 +255,54 @@ export const HistoryPage: React.FC = () => {
       </div>
 
       {/* Header Banner */}
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-[#E7F4EE] flex items-center justify-center text-2xl shadow-xs">
-          🍅
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#E7F4EE] flex items-center justify-center text-2xl shadow-xs">
+            🍅
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-[#17231D] tracking-tight">
+              Tomatoes – Price History
+            </h1>
+            <p className="text-xs sm:text-sm text-[#65736A]">
+              Track price changes over time for a specific product and market.
+            </p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#17231D] tracking-tight">
-            Tomatoes – Price History
-          </h1>
-          <p className="text-xs sm:text-sm text-[#65736A]">
-            Track price changes over time for a specific product and market.
-          </p>
-        </div>
+
+        {!hasActiveSubscription && (
+          <button
+            onClick={() => setShowSubscriptionModal(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#178354] hover:bg-[#105C3B] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Unlock 180-Day History</span>
+          </button>
+        )}
       </div>
+
+      {/* Free Plan / Sample Data Notice Banner */}
+      {!hasActiveSubscription && (
+        <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/90 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold text-amber-900">
+                Sample Historical Trajectory
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                You are viewing sample historical data. An active subscription is required to inspect real-time observations, predictive forecasts, and complete analytics.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setShowSubscriptionModal(true)}
+            className="px-3.5 py-1.5 rounded-xl bg-[#178354] hover:bg-[#105C3B] text-white text-xs font-bold whitespace-nowrap self-start sm:self-auto transition-colors cursor-pointer"
+          >
+            Subscribe Now (200 ETB)
+          </button>
+        </div>
+      )}
 
       {/* Filter Controls Strip */}
       <div className="bg-white border border-[#E1E8E2] rounded-2xl p-3 sm:p-4 shadow-xs">
@@ -477,6 +529,12 @@ export const HistoryPage: React.FC = () => {
                 <h3 className="text-xs sm:text-sm font-bold text-[#17231D]">
                   Underlying Observations
                 </h3>
+                {!hasActiveSubscription && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                    <Lock className="w-2.5 h-2.5" />
+                    SAMPLE PREVIEW
+                  </span>
+                )}
               </div>
               <div className="flex items-center bg-[#F8FAF7] border border-[#E1E8E2] p-0.5 rounded-lg text-xs">
                 <button
@@ -768,6 +826,13 @@ export const HistoryPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <SubscriptionModal
+        isOpen={showSubscriptionModal}
+        onClose={() => setShowSubscriptionModal(false)}
+        title="Unlock All Historical Trajectories"
+        destinationUrl={`/history?productId=${productId}`}
+      />
     </div>
   );
 };

@@ -3,7 +3,7 @@
 
 MarketLens ET is a full-stack, mobile-first market intelligence platform designed for Ethiopian local markets. The platform enables consumers, vendors, and community researchers to submit, compare, verify, and understand observed prices of everyday food staples.
 
-Initial launch focus: **Arba Minch**, Gamo Zone, South Ethiopia (Sikela Central Market, Secha Highland Market, Limat Farmers Market, and Nech Sar Outpost Market).
+Initial launch focus: **Arba Minch**, Gamo Zone, South Ethiopia (Sikela Central Market, Secha Highland Market  , Limat Farmers Market, and Nech Sar Outpost Market).
 
 ---
 

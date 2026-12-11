@@ -14,7 +14,7 @@ export const Modal: React.FC<ModalProps> = ({
   onClose,
   title,
   children,
-  maxWidth = 'max-w-lg',
+  maxWidth = 'max-w-2xl',
 }) => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -40,11 +40,11 @@ export const Modal: React.FC<ModalProps> = ({
       aria-labelledby="modal-title"
     >
       <div
-        className={`w-full ${maxWidth} bg-surface rounded-2xl shadow-hover border border-line-border overflow-hidden transform transition-all`}
+        className={`w-full ${maxWidth} max-h-[90vh] flex flex-col bg-surface rounded-2xl shadow-hover border border-line-border overflow-hidden transform transition-all`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line-border bg-surface-subtle">
-          <h3 id="modal-title" className="text-lg font-semibold text-content-main">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-line-border bg-surface-subtle shrink-0">
+          <h3 id="modal-title" className="text-base sm:text-lg font-semibold text-content-main">
             {title}
           </h3>
           <button
@@ -55,7 +55,7 @@ export const Modal: React.FC<ModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="p-5 sm:p-6 overflow-y-auto flex-1">{children}</div>
       </div>
     </div>
   );

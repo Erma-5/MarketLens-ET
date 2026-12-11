@@ -614,6 +614,40 @@ async function main() {
     });
   }
 
+  // 6.5 Seed Default Subscription Plan & Demo Active Subscription
+  console.log('Inserting subscription plans...');
+  const premiumPlan = await prisma.subscriptionPlan.upsert({
+    where: { id: 'plan-premium-monthly' },
+    update: { price: 200.0, currency: 'ETB', durationDays: 30, isActive: true },
+    create: {
+      id: 'plan-premium-monthly',
+      name: 'MarketLens ET Premium Access',
+      price: 200.0,
+      currency: 'ETB',
+      durationDays: 30,
+      isActive: true,
+    },
+  });
+
+  // Ensure chaltu has an active subscription for testing subscribed user access
+  await prisma.subscription.upsert({
+    where: { id: 'sub-chaltu-001' },
+    update: {
+      status: 'ACTIVE',
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    },
+    create: {
+      id: 'sub-chaltu-001',
+      userId: userChaltu.id,
+      planId: premiumPlan.id,
+      status: 'ACTIVE',
+      amount: 200.0,
+      currency: 'ETB',
+      startedAt: new Date(),
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    },
+  });
+
   // 7. Seed Initial Audit Log
   console.log('Inserting initial audit log...');
   await prisma.auditLog.create({

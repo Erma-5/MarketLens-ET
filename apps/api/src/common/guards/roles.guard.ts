@@ -22,11 +22,13 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('Access denied: Authentication required for this action');
     }
 
-    // Role hierarchy: ADMIN satisfies MODERATOR & USER; MODERATOR satisfies USER
+    // Role hierarchy: SUPER_ADMIN satisfies all; ADMIN satisfies MODERATOR & USER; MODERATOR satisfies USER
     const userRole: Role = user.role;
     const hasRole = requiredRoles.some((role) => {
-      if (userRole === Role.ADMIN) return true;
-      if (userRole === Role.MODERATOR && role !== Role.ADMIN) return true;
+      if (userRole === Role.SUPER_ADMIN) return true;
+      if (userRole === Role.ADMIN && role !== Role.SUPER_ADMIN) return true;
+      if (userRole === Role.MODERATOR && role !== Role.ADMIN && role !== Role.SUPER_ADMIN) return true;
+      if (userRole === Role.VENDOR && role === Role.USER) return true; // Vendor is also a registered user
       return userRole === role;
     });
 

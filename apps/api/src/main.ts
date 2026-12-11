@@ -3,11 +3,16 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import { json, urlencoded } from 'express';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
   const logger = new Logger('MarketLensBootstrap');
   const app = await NestFactory.create(AppModule);
+
+  // Body parser limit configuration for photo uploads (up to 25MB)
+  app.use(json({ limit: '25mb' }));
+  app.use(urlencoded({ extended: true, limit: '25mb' }));
 
   // 1. Security Headers via Helmet
   app.use(

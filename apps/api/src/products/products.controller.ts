@@ -1,7 +1,10 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import { Controller, Get, Post, Patch, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
 import { ProductsService } from './products.service';
 import { Public } from '../common/decorators/public.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { Role } from '@prisma/client';
 
 @ApiTags('Products & Categories')
 @Controller()
@@ -36,8 +39,33 @@ export class ProductsController {
 
   @Public()
   @Get('units')
-  @ApiOperation({ summary: 'List all active measurement units' })
-  async getUnits() {
-    return this.productsService.findAllUnits();
+  @ApiOperation({ summary: 'List all approved measurement units' })
+  async getUnits(@Query('userId') userId?: string) {
+    return this.productsService.findAllUnits(userId);
+  }
+
+  @Post('units/custom')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Submit a custom measurement unit for approval' })
+  async createCustomUnit(
+    @CurrentUser('id') userId: string,
+    @Body()
+    body: {
+      name: string;
+      symbol: string;
+      measurementType: any;
+      conversionToBase: number;
+      description?: string;
+    },
+  ) {
+    return this.productsService.createCustomUnit(userId, body);
+  }
+
+  @Patch('units/:id/approve')
+  @Roles(Role.ADMIN, Role.SUPER_ADMIN, Role.MODERATOR)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Moderator / Admin: Approve custom measurement unit' })
+  async approveCustomUnit(@Param('id') id: string) {
+    return this.productsService.approveCustomUnit(id);
   }
 }

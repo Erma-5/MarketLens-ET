@@ -18,6 +18,9 @@ import {
   Layers,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { SubscriptionModal } from '../components/common/SubscriptionModal';
+import { Lock, Sparkles } from 'lucide-react';
 
 // Comprehensive markets list matching Screenshot 1
 const INITIAL_MARKETS = [
@@ -184,6 +187,8 @@ const RECENT_ACTIVITY = [
 ];
 
 export const MarketsPage: React.FC = () => {
+  const { hasActiveSubscription } = useAuth();
+  const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedCity, setSelectedCity] = useState('all');
   const [selectedRegion, setSelectedRegion] = useState('all');
@@ -212,6 +217,12 @@ export const MarketsPage: React.FC = () => {
     });
   }, [search, selectedCity, selectedRegion]);
 
+  // Display limited markets for free users
+  const displayedMarkets = useMemo(() => {
+    if (hasActiveSubscription) return filteredMarkets;
+    return filteredMarkets.slice(0, 4);
+  }, [filteredMarkets, hasActiveSubscription]);
+
   // Selected market object
   const activeMarket = useMemo(() => {
     return (
@@ -229,17 +240,52 @@ export const MarketsPage: React.FC = () => {
   return (
     <div className="space-y-6 pb-12 max-w-7xl mx-auto">
       {/* Header Banner */}
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-[#105C3B] flex items-center justify-center text-white shadow-xs">
-          <MapPin className="w-5 h-5" />
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#105C3B] flex items-center justify-center text-white shadow-xs">
+            <MapPin className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-[#17231D] tracking-tight">Markets</h1>
+            <p className="text-xs sm:text-sm text-[#65736A]">
+              Explore markets, view recent reports and compare prices across locations.
+            </p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#17231D] tracking-tight">Markets</h1>
-          <p className="text-xs sm:text-sm text-[#65736A]">
-            Explore markets, view recent reports and compare prices across locations.
-          </p>
-        </div>
+
+        {!hasActiveSubscription && (
+          <button
+            onClick={() => setShowSubscriptionModal(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#178354] hover:bg-[#105C3B] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Unlock All Ethiopian Markets</span>
+          </button>
+        )}
       </div>
+
+      {/* Free User Subscription Notice */}
+      {!hasActiveSubscription && (
+        <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/90 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold text-amber-900">
+                Sample Regional Market View (4 of 8 Markets Visible)
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Free accounts can explore sample market listings. Active subscribers unlock all regional markets, urban trading hubs, and direct price report feeds.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setShowSubscriptionModal(true)}
+            className="px-3.5 py-1.5 rounded-xl bg-[#178354] hover:bg-[#105C3B] text-white text-xs font-bold whitespace-nowrap self-start sm:self-auto transition-colors cursor-pointer"
+          >
+            Subscribe Now (200 ETB)
+          </button>
+        </div>
+      )}
 
       {/* Filter Bar Strip */}
       <div className="bg-white border border-[#E1E8E2] rounded-2xl p-3 sm:p-4 shadow-xs">
@@ -327,7 +373,7 @@ export const MarketsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0F4F1]">
-                  {filteredMarkets.map((m) => {
+                  {displayedMarkets.map((m) => {
                     const isSelected = m.id === selectedMarketId;
                     return (
                       <tr
@@ -367,6 +413,26 @@ export const MarketsPage: React.FC = () => {
                       </tr>
                     );
                   })}
+
+                  {/* Locked Markets for Free Users */}
+                  {!hasActiveSubscription && (
+                    <tr>
+                      <td colSpan={7} className="p-4 bg-amber-50/50 text-center border-t border-amber-200">
+                        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                          <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+                            <Lock className="w-4 h-4 text-amber-600" />
+                            <span>Additional regional markets are locked in sample preview</span>
+                          </div>
+                          <button
+                            onClick={() => setShowSubscriptionModal(true)}
+                            className="px-3 py-1.5 rounded-xl bg-[#178354] hover:bg-[#105C3B] text-white text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            Unlock All Markets (200 ETB)
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -467,6 +533,18 @@ export const MarketsPage: React.FC = () => {
                 <div className="text-[9px] text-[#65736A] mt-0.5">Latest Obs.</div>
               </div>
             </div>
+
+            {/* Market Hub Page Link Button */}
+            <div className="pt-2">
+              <Link
+                to={`/markets/${activeMarket.id === 'm1' ? 'sikela-market' : activeMarket.id === 'm2' ? 'limat-market' : 'secha-market'}`}
+                className="w-full py-2.5 px-3 rounded-xl bg-[#105C3B] hover:bg-[#0c472d] text-white text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-xs"
+              >
+                <Store className="w-3.5 h-3.5 text-accent-gold" />
+                <span>Open Dedicated Market Hub Landing Page</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
 
           {/* Recent Activity Card */}
@@ -518,6 +596,13 @@ export const MarketsPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <SubscriptionModal
+        isOpen={showSubscriptionModal}
+        onClose={() => setShowSubscriptionModal(false)}
+        title="Unlock All Ethiopian Regional Markets"
+        destinationUrl="/markets"
+      />
     </div>
   );
 };

@@ -35,6 +35,9 @@ import {
 } from 'recharts';
 import { api } from '../lib/api';
 import { Modal } from '../components/common/Modal';
+import { useAuth } from '../context/AuthContext';
+import { SubscriptionModal } from '../components/common/SubscriptionModal';
+import { Lock } from 'lucide-react';
 
 // Rich Products dataset matching Screenshots 3, 4, and 5
 const PRODUCTS_DATA = [
@@ -217,6 +220,8 @@ const TOP_PRODUCTS_RANKED = [
 ];
 
 export const ProductsPage: React.FC = () => {
+  const { hasActiveSubscription } = useAuth();
+  const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
   const [activeTab, setActiveTab] = useState<'products' | 'categories' | 'units'>('products');
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -256,6 +261,12 @@ export const ProductsPage: React.FC = () => {
       return matchSearch && matchCat && matchStat;
     });
   }, [search, selectedCategory, selectedStatus]);
+
+  // Free plan gets first 4 sample products; subscribers get all
+  const displayedProducts = useMemo(() => {
+    if (hasActiveSubscription) return filteredProducts;
+    return filteredProducts.slice(0, 4);
+  }, [filteredProducts, hasActiveSubscription]);
 
   // Active selected product
   const activeProduct = useMemo(() => {
@@ -303,6 +314,29 @@ export const ProductsPage: React.FC = () => {
           <span>Add Product</span>
         </button>
       </div>
+
+      {/* Free User Subscription Notice */}
+      {!hasActiveSubscription && (
+        <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/90 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold text-amber-900">
+                Sample Product Catalog (4 of 32 Products Visible)
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Free accounts can explore sample commodities. Subscribe to unlock the complete Ethiopian agricultural and food commodities catalog with live regional pricing.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setShowSubscriptionModal(true)}
+            className="px-3.5 py-1.5 rounded-xl bg-[#178354] hover:bg-[#105C3B] text-white text-xs font-bold whitespace-nowrap self-start sm:self-auto transition-colors cursor-pointer"
+          >
+            Unlock All Products
+          </button>
+        </div>
+      )}
 
       {/* Top 4 KPI Metrics Row (Screenshot 3 & 5) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -492,7 +526,7 @@ export const ProductsPage: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F0F4F1]">
-                      {filteredProducts.map((p) => {
+                      {displayedProducts.map((p) => {
                         const isSelected = p.id === selectedProductId;
                         return (
                           <tr
@@ -556,6 +590,26 @@ export const ProductsPage: React.FC = () => {
                           </tr>
                         );
                       })}
+
+                      {/* Locked Products Prompt for Free Users */}
+                      {!hasActiveSubscription && (
+                        <tr>
+                          <td colSpan={6} className="p-4 bg-amber-50/50 text-center border-t border-amber-200">
+                            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                              <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+                                <Lock className="w-4 h-4 text-amber-600" />
+                                <span>28 more commodities are locked in your preview</span>
+                              </div>
+                              <button
+                                onClick={() => setShowSubscriptionModal(true)}
+                                className="px-3 py-1.5 rounded-xl bg-[#178354] hover:bg-[#105C3B] text-white text-xs font-bold transition-colors cursor-pointer"
+                              >
+                                Unlock All Products (200 ETB)
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1024,6 +1078,13 @@ export const ProductsPage: React.FC = () => {
           </form>
         </Modal>
       )}
+
+      <SubscriptionModal
+        isOpen={showSubscriptionModal}
+        onClose={() => setShowSubscriptionModal(false)}
+        title="Unlock All 32+ Product Commodities"
+        destinationUrl="/products"
+      />
     </div>
   );
 };

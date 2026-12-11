@@ -49,4 +49,9 @@ export class CreatePriceReportDto {
   @IsString()
   @MaxLength(500)
   notes?: string;
+
+  @ApiPropertyOptional({ description: 'Verified submission fee payment ID (if required)' })
+  @IsOptional()
+  @IsUUID()
+  paymentId?: string;
 }

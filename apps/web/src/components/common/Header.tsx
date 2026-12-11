@@ -8,19 +8,98 @@ import {
   Menu,
   X,
   ChevronDown,
+  MessageSquare,
 } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../lib/api';
+import { useMessagingSocket } from '../../hooks/useMessagingSocket';
+import { NotificationsDropdown } from './NotificationsDropdown';
 
 interface HeaderProps {
   onToggleSidebar?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout, isStaff, hasActiveSubscription } = useAuth();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const [selectedCity, setSelectedCity] = useState('Arba Minch');
+  const [selectedCity, setSelectedCity] = useState(() => {
+    return localStorage.getItem('marketlens_selected_city') || 'Arba Minch';
+  });
+  const [isLocating, setIsLocating] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const queryClient = useQueryClient();
+
+  const { data: unreadData } = useQuery({
+    queryKey: ['unreadMessageCount'],
+    queryFn: () => api.getUnreadMessageCount(),
+    enabled: isAuthenticated,
+    refetchInterval: 30000,
+  });
+
+  useMessagingSocket({
+    enabled: isAuthenticated,
+    onNewMessage: () => {
+      queryClient.invalidateQueries({ queryKey: ['unreadMessageCount'] });
+    },
+  });
+
+  // Attempt browser geolocation auto-select if granted
+  React.useEffect(() => {
+    if (!localStorage.getItem('marketlens_selected_city') && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude } = pos.coords;
+          // Approximate latitude check in Ethiopia:
+          // Addis Ababa ~ 9.0, Hawassa ~ 7.0, Arba Minch ~ 6.0, Bahir Dar ~ 11.6
+          if (latitude >= 8.5 && latitude <= 9.5) {
+            handleCityChange('Addis Ababa');
+          } else if (latitude >= 6.7 && latitude <= 7.3) {
+            handleCityChange('Hawassa');
+          } else if (latitude >= 11.2 && latitude <= 12.0) {
+            handleCityChange('Bahir Dar');
+          } else {
+            handleCityChange('Arba Minch');
+          }
+        },
+        () => {
+          // Denied or unavailable, stay Arba Minch
+        },
+        { timeout: 5000 }
+      );
+    }
+  }, []);
+
+  const handleCityChange = (newCity: string) => {
+    setSelectedCity(newCity);
+    localStorage.setItem('marketlens_selected_city', newCity);
+  };
+
+  const handleDetectLocation = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (!navigator.geolocation) return;
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setIsLocating(false);
+        const { latitude } = pos.coords;
+        if (latitude >= 8.5 && latitude <= 9.5) {
+          handleCityChange('Addis Ababa');
+        } else if (latitude >= 6.7 && latitude <= 7.3) {
+          handleCityChange('Hawassa');
+        } else if (latitude >= 11.2 && latitude <= 12.0) {
+          handleCityChange('Bahir Dar');
+        } else {
+          handleCityChange('Arba Minch');
+        }
+      },
+      () => {
+        setIsLocating(false);
+      },
+      { timeout: 6000 }
+    );
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,22 +179,39 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
 
           {/* Location Selector */}
           <div className="flex items-center gap-1.5 text-xs text-[#17231D] font-medium shrink-0">
-            <MapPin className="w-3.5 h-3.5 text-[#178354]" />
+            <button
+              type="button"
+              onClick={handleDetectLocation}
+              title="Auto-detect current city via GPS"
+              className="hover:scale-110 transition-transform"
+            >
+              <MapPin className={`w-3.5 h-3.5 ${isLocating ? 'text-amber-500 animate-spin' : 'text-[#178354]'}`} />
+            </button>
             <select
               value={selectedCity}
-              onChange={(e) => setSelectedCity(e.target.value)}
-              className="bg-transparent focus:outline-none cursor-pointer pr-1"
+              onChange={(e) => handleCityChange(e.target.value)}
+              className="bg-transparent focus:outline-none cursor-pointer font-bold text-[#105C3B] pr-1"
             >
               <option value="Arba Minch">Arba Minch</option>
+              <option value="Addis Ababa">Addis Ababa</option>
+              <option value="Hawassa">Hawassa</option>
+              <option value="Bahir Dar">Bahir Dar</option>
               <option value="Chencha">Chencha</option>
               <option value="Dilla">Dilla</option>
-              <option value="Hawassa">Hawassa</option>
             </select>
           </div>
         </form>
 
         {/* Right: Actions */}
         <div className="flex items-center gap-3 shrink-0">
+          <Link
+            to="/marketplace"
+            className="flex items-center gap-1.5 px-3 py-2 bg-[#EBF7F0] hover:bg-[#D5EFE0] text-[#105C3B] rounded-xl text-xs font-bold transition-all border border-[#D5EFE0]"
+          >
+            <span className="text-sm">🛒</span>
+            <span>Explore Vendor Ads</span>
+          </Link>
+
           <Link
             to="/submit"
             className="flex items-center gap-2 px-4 py-2 bg-[#178354] hover:bg-[#105C3B] text-white rounded-xl text-xs font-semibold shadow-sm transition-all transform active:scale-95 touch-target"
@@ -124,14 +220,24 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
             <span>Submit Price</span>
           </Link>
 
+          {/* Direct Messages Link with Live Unread Badge */}
+          {isAuthenticated && (
+            <Link
+              to="/messages"
+              className="relative p-2 rounded-xl border border-[#E1E8E2] hover:bg-[#F2F6F3] text-[#17231D] transition-colors"
+              title="Messages & Proposals"
+            >
+              <MessageSquare className="w-4 h-4 text-[#105C3B]" />
+              {(unreadData?.unreadCount || 0) > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#105C3B] text-white text-[9px] font-bold flex items-center justify-center">
+                  {unreadData!.unreadCount > 99 ? '99+' : unreadData!.unreadCount}
+                </span>
+              )}
+            </Link>
+          )}
+
           {/* Notification Bell */}
-          <button
-            className="p-2 text-[#65736A] hover:text-[#17231D] rounded-xl hover:bg-surface-subtle relative transition-colors"
-            aria-label="Notifications"
-          >
-            <Bell className="w-4 h-4" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#178354] rounded-full ring-2 ring-white" />
-          </button>
+          <NotificationsDropdown />
 
           {/* User Profile Pill */}
           {isAuthenticated ? (
@@ -150,14 +256,49 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-48 bg-white border border-[#E1E8E2] rounded-2xl shadow-hover py-2 z-50 animate-in fade-in">
+                <div className="absolute right-0 mt-2 w-52 bg-white border border-[#E1E8E2] rounded-2xl shadow-hover py-2 z-50 animate-in fade-in">
                   <div className="px-4 py-2 border-b border-[#E1E8E2]">
                     <p className="text-xs font-bold text-[#17231D] truncate">{user?.displayName}</p>
                     <p className="text-[10px] text-[#65736A] truncate">{user?.email}</p>
-                    <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-[#E7F4EE] text-[#105C3B]">
-                      {user?.role}
-                    </span>
+                    <div className="flex items-center gap-1.5 mt-1.5">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-[#E7F4EE] text-[#105C3B]">
+                        {user?.role}
+                      </span>
+                      {hasActiveSubscription ? (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-emerald-100 text-emerald-800">
+                          PREMIUM
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-amber-100 text-amber-800">
+                          FREE
+                        </span>
+                      )}
+                    </div>
                   </div>
+                  <Link
+                    to="/my-subscription"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="flex items-center justify-between px-4 py-2 text-xs text-[#17231D] hover:bg-[#F2F6F3]"
+                  >
+                    <span>My Subscription</span>
+                    {!hasActiveSubscription && (
+                      <span className="text-[10px] text-[#178354] font-bold">Upgrade</span>
+                    )}
+                  </Link>
+                  <Link
+                    to="/vendor/dashboard"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="block px-4 py-2 text-xs font-semibold text-[#17231D] hover:bg-[#F2F6F3]"
+                  >
+                    Vendor Portal (My Ads)
+                  </Link>
+                  <Link
+                    to="/profile"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="block px-4 py-2 text-xs font-semibold text-[#17231D] hover:bg-[#F2F6F3]"
+                  >
+                    Edit Profile
+                  </Link>
                   <Link
                     to="/my-reports"
                     onClick={() => setUserMenuOpen(false)}
@@ -165,12 +306,21 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
                   >
                     My Submissions
                   </Link>
+                  {isStaff && (
+                    <Link
+                      to="/admin"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="block px-4 py-2 text-xs font-semibold text-[#178354] hover:bg-[#F2F6F3]"
+                    >
+                      Admin Dashboard
+                    </Link>
+                  )}
                   <Link
-                    to="/admin"
+                    to="/settings/notifications"
                     onClick={() => setUserMenuOpen(false)}
                     className="block px-4 py-2 text-xs text-[#17231D] hover:bg-[#F2F6F3]"
                   >
-                    Admin Dashboard
+                    Notification Settings
                   </Link>
                   <button
                     onClick={() => {

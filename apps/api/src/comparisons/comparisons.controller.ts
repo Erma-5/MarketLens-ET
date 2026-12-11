@@ -1,14 +1,20 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { ComparisonsService } from './comparisons.service';
-import { Public } from '../common/decorators/public.decorator';
+import { RequireSubscription } from '../common/decorators/require-subscription.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { UseGuards } from '@nestjs/common';
+import { SubscriptionGuard } from '../common/guards/subscription.guard';
+
+
 
 @ApiTags('Price Comparisons')
 @Controller('comparisons')
 export class ComparisonsController {
   constructor(private readonly comparisonsService: ComparisonsService) {}
 
-  @Public()
+  @RequireSubscription()
+  @UseGuards(SubscriptionGuard)
   @Get('prices')
   @ApiOperation({ summary: 'Compare market prices for a given product with median and variance' })
   @ApiQuery({ name: 'productId', required: true, type: String })

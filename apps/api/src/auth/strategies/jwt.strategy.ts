@@ -41,6 +41,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         email: true,
         role: true,
         accountStatus: true,
+        reputationScore: true,
+        smsAlerts: true,
+        emailAlerts: true,
+        pushAlerts: true,
       },
     });
 

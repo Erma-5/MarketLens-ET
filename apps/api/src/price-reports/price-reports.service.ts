@@ -3,13 +3,21 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  ConflictException,
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CreatePriceReportDto } from './dto/create-price-report.dto';
 import { UpdatePriceReportDto } from './dto/update-price-report.dto';
-import { ReportStatus, Role, Prisma } from '@prisma/client';
+import {
+  ReportStatus,
+  Role,
+  Prisma,
+  PaymentStatus,
+  PaymentVerificationStatus,
+  SubscriptionStatus,
+} from '@prisma/client';
 import {
   normalizePrice,
   isOutlier,
@@ -23,12 +31,176 @@ export class PriceReportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
-  ) {}
+  ) { }
+
+  /**
+   * Determines whether the contributor can submit a price report for free
+   * (Admin/SuperAdmin exempt, active subscriber, or first-time submitter)
+   * or must pay the applicable submission fee.
+   */
+  async getSubmissionEligibility(userId: string) {
+    const feeAmount = Number(process.env.PRICE_SUBMISSION_FEE_ETB || 25);
+    const [user, priorReportCount, activeSub, verifiedPayment, pendingPayment] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, role: true },
+      }),
+      this.prisma.priceReport.count({
+        where: { contributorId: userId },
+      }),
+      this.prisma.subscription.findFirst({
+        where: {
+          userId,
+          status: SubscriptionStatus.ACTIVE,
+          expiresAt: { gt: new Date() },
+        },
+        include: { plan: { select: { name: true } } },
+      }),
+      this.prisma.payment.findFirst({
+        where: {
+          userId,
+          purpose: 'PRICE_SUBMISSION',
+          status: PaymentStatus.SUCCESS,
+          verificationStatus: PaymentVerificationStatus.VERIFIED,
+          consumedAt: null,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.payment.findFirst({
+        where: {
+          userId,
+          purpose: 'PRICE_SUBMISSION',
+          status: PaymentStatus.PENDING,
+          consumedAt: null,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const isExemptAdmin =
+      user?.role === Role.ADMIN || user?.role === Role.SUPER_ADMIN;
+    const hasActiveSubscription = Boolean(activeSub);
+    const isFirstTimeFree = priorReportCount === 0;
+    const requiresPayment = !isExemptAdmin && !hasActiveSubscription && !isFirstTimeFree;
+
+    return {
+      isExemptAdmin,
+      hasActiveSubscription,
+      subscriptionPlanName: activeSub?.plan?.name || null,
+      isFirstTimeFree,
+      priorReportCount,
+      requiresPayment,
+      canSubmitNow: !requiresPayment || Boolean(verifiedPayment),
+      feeAmount: requiresPayment ? feeAmount : 0,
+      currency: 'ETB',
+      verifiedPayment: verifiedPayment
+        ? {
+          id: verifiedPayment.id,
+          merchantReference: verifiedPayment.merchantReference,
+          amount: Number(verifiedPayment.amount),
+        }
+        : null,
+      pendingPayment: pendingPayment
+        ? {
+          id: pendingPayment.id,
+          merchantReference: pendingPayment.merchantReference,
+          amount: Number(pendingPayment.amount),
+          createdAt: pendingPayment.createdAt,
+        }
+        : null,
+    };
+  }
+
+  /**
+   * Records a price submission fee payment with duplicate-charge protection.
+   */
+  async submitSubmissionFeePayment(
+    userId: string,
+    dto: { paymentMethod: string; transactionReference: string; notes?: string },
+  ) {
+    const eligibility = await this.getSubmissionEligibility(userId);
+    if (!eligibility.requiresPayment) {
+      return {
+        exempt: true,
+        message: 'No payment required for your account or first-time submission.',
+        eligibility,
+      };
+    }
+
+    if (eligibility.verifiedPayment) {
+      return {
+        alreadyPaid: true,
+        message: 'You already have a verified unused submission fee payment.',
+        payment: eligibility.verifiedPayment,
+      };
+    }
+
+    const ref = dto.transactionReference?.trim();
+    if (!ref || ref.length < 4) {
+      throw new BadRequestException('A valid transaction reference (min 4 characters) is required');
+    }
+
+    const duplicateRef = await this.prisma.payment.findUnique({
+      where: { merchantReference: ref },
+    });
+    if (duplicateRef) {
+      throw new BadRequestException('This transaction reference has already been submitted.');
+    }
+
+    if (eligibility.pendingPayment) {
+      return {
+        duplicatePrevented: true,
+        message: 'You already have a submission fee payment awaiting verification.',
+        payment: eligibility.pendingPayment,
+      };
+    }
+
+    const payment = await this.prisma.payment.create({
+      data: {
+        userId,
+        merchantReference: ref,
+        amount: new Prisma.Decimal(eligibility.feeAmount),
+        currency: 'ETB',
+        paymentMethod: dto.paymentMethod || 'Telebirr',
+        notes: dto.notes?.trim() || 'Price submission fee',
+        purpose: 'PRICE_SUBMISSION',
+        status: PaymentStatus.PENDING,
+        verificationStatus: PaymentVerificationStatus.AWAITING_VERIFICATION,
+      },
+    });
+
+    await this.auditService.logAction({
+      actorId: userId,
+      action: 'SUBMISSION_FEE_PAYMENT_SUBMITTED',
+      entityType: 'PAYMENT',
+      entityId: payment.id,
+      metadata: { amount: eligibility.feeAmount, reference: ref, method: dto.paymentMethod },
+    });
+
+    return {
+      success: true,
+      message: 'Payment submitted for admin verification. Once verified, you can submit your price report.',
+      payment,
+    };
+  }
 
   /**
    * Submits a new price observation from an authenticated contributor.
    */
   async create(contributorId: string, dto: CreatePriceReportDto) {
+    // 0. Check submission fee / subscription / admin exemption eligibility
+    const eligibility = await this.getSubmissionEligibility(contributorId);
+    let paymentToConsumeId: string | null = null;
+
+    if (eligibility.requiresPayment) {
+      const candidatePaymentId = dto.paymentId || eligibility.verifiedPayment?.id;
+      if (!candidatePaymentId) {
+        throw new ForbiddenException(
+          `A verified submission fee (${eligibility.feeAmount} ETB) or active subscription is required after your first free submission.`,
+        );
+      }
+      paymentToConsumeId = candidatePaymentId;
+    }
     // 1. Validate date bounds
     const obsDate = new Date(dto.observationDate);
     const now = new Date();
@@ -95,7 +267,23 @@ export class PriceReportsService {
       throw new BadRequestException(normResult.error);
     }
 
-    // 4. Duplicate candidate detection: Check recent submissions by this user
+    // 4. Prevent duplicate active submissions for the same product by the same user
+    const existingActiveForProduct = await this.prisma.priceReport.findFirst({
+      where: {
+        contributorId,
+        productId: dto.productId,
+        isActive: true,
+        isDeleted: false,
+      },
+      select: { id: true },
+    });
+    if (existingActiveForProduct) {
+      throw new ConflictException(
+        'You already have an active submission for this product. Please update your existing submission or mark it Inactive first.',
+      );
+    }
+
+    // 5. Duplicate candidate detection: Check recent submissions by this user
     const recentUserSubmissions = await this.prisma.priceReport.findMany({
       where: {
         contributorId,
@@ -143,28 +331,64 @@ export class PriceReportsService {
     if (priceIsOutlier) {
       autoNotes += autoNotes ? ' | [FLAG: Price Anomaly]' : '[FLAG: Price Anomaly]';
     }
+    if (originalUnit.isCustom && !originalUnit.isApproved) {
+      autoNotes += autoNotes
+        ? ` | [FLAG: Custom Unit Pending Approval (${originalUnit.name} / ${originalUnit.symbol})]`
+        : `[FLAG: Custom Unit Pending Approval (${originalUnit.name} / ${originalUnit.symbol})]`;
+    }
 
-    // 6. Create PriceReport in PENDING status
-    const report = await this.prisma.priceReport.create({
-      data: {
-        productId: dto.productId,
-        marketId: dto.marketId,
-        contributorId,
-        originalPrice: new Prisma.Decimal(dto.originalPrice),
-        originalUnitId: dto.originalUnitId,
-        normalizedPrice: new Prisma.Decimal(normResult.normalizedPrice!),
-        normalizedUnitId: normResult.normalizedUnitId!,
-        quantity: new Prisma.Decimal(quantity),
-        observationDate: obsDate,
-        notes: autoNotes.trim() || null,
-        status: ReportStatus.PENDING,
-      },
-      include: {
-        product: { select: { id: true, name: true, slug: true } },
-        market: { select: { id: true, name: true, city: true } },
-        originalUnit: true,
-        normalizedUnit: true,
-      },
+    // 6. Atomically consume verified payment (if required) and create PriceReport in PENDING status
+    const report = await this.prisma.$transaction(async (tx) => {
+      if (paymentToConsumeId) {
+        const consumed = await tx.payment.updateMany({
+          where: {
+            id: paymentToConsumeId,
+            userId: contributorId,
+            purpose: 'PRICE_SUBMISSION',
+            status: PaymentStatus.SUCCESS,
+            verificationStatus: PaymentVerificationStatus.VERIFIED,
+            consumedAt: null,
+          },
+          data: { consumedAt: new Date() },
+        });
+        if (consumed.count === 0) {
+          throw new ForbiddenException(
+            'Payment is invalid, unverified, or has already been used for another submission.',
+          );
+        }
+      }
+
+      const created = await tx.priceReport.create({
+        data: {
+          productId: dto.productId,
+          marketId: dto.marketId,
+          contributorId,
+          originalPrice: new Prisma.Decimal(dto.originalPrice),
+          originalUnitId: dto.originalUnitId,
+          normalizedPrice: new Prisma.Decimal(normResult.normalizedPrice!),
+          normalizedUnitId: normResult.normalizedUnitId!,
+          quantity: new Prisma.Decimal(quantity),
+          observationDate: obsDate,
+          notes: autoNotes.trim() || null,
+          status: ReportStatus.PENDING,
+          paymentId: paymentToConsumeId,
+        },
+        include: {
+          product: { select: { id: true, name: true, slug: true } },
+          market: { select: { id: true, name: true, city: true } },
+          originalUnit: true,
+          normalizedUnit: true,
+        },
+      });
+
+      if (paymentToConsumeId) {
+        await tx.payment.update({
+          where: { id: paymentToConsumeId },
+          data: { consumedEntityId: created.id },
+        });
+      }
+
+      return created;
     });
 
     await this.auditService.logAction({
@@ -187,6 +411,53 @@ export class PriceReportsService {
   /**
    * Public list of APPROVED price observations with filtering & pagination.
    */
+  async findPublicPreview(params: { productId?: string; marketId?: string }) {
+    const where: Prisma.PriceReportWhereInput = {
+      status: ReportStatus.APPROVED,
+      isActive: true,
+      isDeleted: false,
+    };
+    if (params.productId) where.productId = params.productId;
+    if (params.marketId) where.marketId = params.marketId;
+
+    const [reports, totalApproved] = await Promise.all([
+      this.prisma.priceReport.findMany({
+        where,
+        take: 6, // Strictly preview capped
+        orderBy: { observationDate: 'desc' },
+        include: {
+          product: { select: { id: true, name: true, slug: true, category: { select: { name: true } } } },
+          market: { select: { id: true, name: true, city: true, region: true } },
+          originalUnit: { select: { id: true, name: true, symbol: true } },
+          normalizedUnit: { select: { id: true, name: true, symbol: true } },
+        },
+      }),
+      this.prisma.priceReport.count({
+        where: { status: ReportStatus.APPROVED, isActive: true, isDeleted: false },
+      }),
+    ]);
+
+    return {
+      isPreview: true,
+      freeItemLimit: 6,
+      totalAvailable: totalApproved,
+      requiresSubscriptionForMore: totalApproved > 6,
+      data: reports.map((r) => ({
+        id: r.id,
+        productId: r.productId,
+        product: r.product,
+        market: r.market,
+        originalPrice: Number(r.originalPrice),
+        originalUnit: r.originalUnit,
+        normalizedPrice: r.normalizedPrice ? Number(r.normalizedPrice) : null,
+        normalizedUnit: r.normalizedUnit,
+        quantity: Number(r.quantity),
+        observationDate: r.observationDate,
+        isActive: r.isActive,
+      })),
+    };
+  }
+
   async findAllApproved(params: {
     productId?: string;
     marketId?: string;
@@ -201,6 +472,8 @@ export class PriceReportsService {
 
     const where: Prisma.PriceReportWhereInput = {
       status: ReportStatus.APPROVED,
+      isActive: true,
+      isDeleted: false,
     };
 
     if (params.productId) {
@@ -294,23 +567,101 @@ export class PriceReportsService {
    */
   async findUserReports(contributorId: string) {
     const reports = await this.prisma.priceReport.findMany({
-      where: { contributorId },
+      where: { contributorId, isDeleted: false },
       orderBy: { createdAt: 'desc' },
       include: {
         product: { select: { id: true, name: true, slug: true } },
         market: { select: { id: true, name: true, city: true } },
         originalUnit: true,
         normalizedUnit: true,
-        moderatedBy: { select: { id: true, displayName: true } },
       },
     });
 
     return reports.map((r) => ({
-      ...r,
+      id: r.id,
+      productId: r.productId,
+      product: r.product,
+      marketId: r.marketId,
+      market: r.market,
+      contributorId: r.contributorId,
       originalPrice: Number(r.originalPrice),
+      originalUnitId: r.originalUnitId,
+      originalUnit: r.originalUnit,
       normalizedPrice: r.normalizedPrice ? Number(r.normalizedPrice) : null,
+      normalizedUnit: r.normalizedUnit,
       quantity: Number(r.quantity),
+      observationDate: r.observationDate,
+      notes: r.notes,
+      isActive: r.isActive,
+      closedAt: r.closedAt,
+      availabilityStatus: r.isActive ? 'Active' : 'Inactive',
+      isVisibleOnDashboard: r.status === ReportStatus.APPROVED && r.isActive,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
     }));
+  }
+
+  async setActiveState(id: string, contributorId: string, isActive: boolean) {
+    const existing = await this.prisma.priceReport.findUnique({ where: { id } });
+    if (!existing || existing.isDeleted) {
+      throw new NotFoundException('Submission not found');
+    }
+    if (existing.contributorId !== contributorId) {
+      throw new ForbiddenException('Only the original user who submitted this product can change its Active/Inactive state.');
+    }
+
+    if (isActive) {
+      const otherActive = await this.prisma.priceReport.findFirst({
+        where: {
+          contributorId,
+          productId: existing.productId,
+          isActive: true,
+          isDeleted: false,
+          id: { not: id },
+        },
+        select: { id: true },
+      });
+      if (otherActive) {
+        throw new ConflictException('You already have another active submission for this product.');
+      }
+    }
+
+    const updated = await this.prisma.priceReport.update({
+      where: { id },
+      data: {
+        isActive,
+        closedAt: isActive ? null : new Date(),
+      },
+    });
+
+    return {
+      id: updated.id,
+      isActive: updated.isActive,
+      closedAt: updated.closedAt,
+      availabilityStatus: updated.isActive ? 'Active' : 'Inactive',
+    };
+  }
+
+  async deleteOwnReport(id: string, contributorId: string) {
+    const existing = await this.prisma.priceReport.findUnique({ where: { id } });
+    if (!existing || existing.isDeleted) {
+      throw new NotFoundException('Submission not found');
+    }
+    if (existing.contributorId !== contributorId) {
+      throw new ForbiddenException('Only the original user who submitted this product can delete it.');
+    }
+
+    await this.prisma.priceReport.update({
+      where: { id },
+      data: {
+        isDeleted: true,
+        isActive: false,
+        deletedAt: new Date(),
+        deletedById: contributorId,
+      },
+    });
+
+    return { success: true, id };
   }
 
   /**
@@ -336,16 +687,6 @@ export class PriceReportsService {
     // Ownership check
     if (existing.contributorId !== contributorId) {
       throw new ForbiddenException('You cannot edit submissions belonging to other contributors');
-    }
-
-    // Status check
-    if (
-      existing.status !== ReportStatus.PENDING &&
-      existing.status !== ReportStatus.NEEDS_CORRECTION
-    ) {
-      throw new BadRequestException(
-        'Only reports in PENDING or NEEDS_CORRECTION status can be updated',
-      );
     }
 
     const price = dto.originalPrice ?? Number(existing.originalPrice);

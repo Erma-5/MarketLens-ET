@@ -27,11 +27,30 @@ export const ContributorProfilePage: React.FC = () => {
   const [editPrice, setEditPrice] = useState<number>(0);
   const [editNotes, setEditNotes] = useState<string>('');
   const [editError, setEditError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [searchTerm, setSearchTerm] = useState<string>('');
 
   const { data: myReports, isLoading } = useQuery({
     queryKey: ['myReports'],
     queryFn: () => api.getMyReports(),
     enabled: isAuthenticated,
+  });
+
+  const toggleActiveMutation = useMutation({
+    mutationFn: (vars: { id: string; isActive: boolean }) =>
+      api.setPriceReportActiveState(vars.id, vars.isActive),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['myReports'] });
+      queryClient.invalidateQueries({ queryKey: ['previewReports'] });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => api.deleteOwnPriceReport(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['myReports'] });
+      queryClient.invalidateQueries({ queryKey: ['previewReports'] });
+    },
   });
 
   const updateMutation = useMutation({
@@ -69,26 +88,17 @@ export const ContributorProfilePage: React.FC = () => {
     );
   }
 
-  // Summary counts
+  // Summary counts (Active vs Inactive only — internal approval statuses are never exposed)
   const total = myReports?.length || 0;
-  const approved = myReports?.filter((r) => r.status === 'APPROVED').length || 0;
-  const pending = myReports?.filter((r) => r.status === 'PENDING').length || 0;
-  const correction = myReports?.filter((r) => r.status === 'NEEDS_CORRECTION').length || 0;
-  const rejected = myReports?.filter((r) => r.status === 'REJECTED').length || 0;
+  const activeCount = myReports?.filter((r) => r.isActive !== false).length || 0;
+  const inactiveCount = myReports?.filter((r) => r.isActive === false).length || 0;
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'APPROVED':
-        return <Badge variant="approved">APPROVED</Badge>;
-      case 'PENDING':
-        return <Badge variant="pending">PENDING REVIEW</Badge>;
-      case 'NEEDS_CORRECTION':
-        return <Badge variant="correction">NEEDS CORRECTION</Badge>;
-      case 'REJECTED':
-        return <Badge variant="rejected">REJECTED</Badge>;
-      default:
-        return <Badge variant="neutral">{status}</Badge>;
-    }
+  const getStatusBadge = (isActive: boolean) => {
+    return isActive ? (
+      <Badge variant="approved">ACTIVE</Badge>
+    ) : (
+      <Badge variant="neutral">INACTIVE</Badge>
+    );
   };
 
   const handleOpenEdit = (report: any) => {
@@ -133,38 +143,99 @@ export const ContributorProfilePage: React.FC = () => {
           </div>
         </div>
 
-        <Link
-          to="/submit"
-          className="px-5 py-2.5 bg-primary hover:bg-primary-hover text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-2 touch-target"
-        >
-          <PlusCircle className="w-4 h-4 text-accent-gold" />
-          <span>New Submission</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/messages"
+            className="px-4 py-2.5 bg-surface-subtle hover:bg-primary-light text-content-main rounded-xl text-xs font-bold border border-line-border transition-all"
+          >
+            Messages
+          </Link>
+          <Link
+            to="/my-subscription"
+            className="px-4 py-2.5 bg-surface-subtle hover:bg-primary-light text-content-main rounded-xl text-xs font-bold border border-line-border transition-all"
+          >
+            Subscription
+          </Link>
+          <Link
+            to="/submit"
+            className="px-5 py-2.5 bg-primary hover:bg-primary-hover text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-2 touch-target"
+          >
+            <PlusCircle className="w-4 h-4 text-accent-gold" />
+            <span>New Submission</span>
+          </Link>
+        </div>
       </div>
 
-      {/* Contribution Stats Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-surface border border-line-border rounded-2xl p-4 shadow-subtle">
-          <span className="text-xs text-content-secondary font-medium">Total Submitted</span>
+      {/* Contribution Stats Strip - Active vs Inactive */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('ALL')}
+          className={`text-left rounded-2xl p-4 shadow-subtle border transition-all cursor-pointer ${statusFilter === 'ALL'
+            ? 'bg-primary/10 border-primary ring-2 ring-primary/30'
+            : 'bg-surface border-line-border hover:border-primary/40'
+            }`}
+        >
+          <span className="text-xs text-content-secondary font-medium">Total Submissions</span>
           <div className="text-2xl font-black text-content-main mt-1">{total}</div>
-        </div>
-        <div className="bg-surface border border-line-border rounded-2xl p-4 shadow-subtle">
-          <span className="text-xs text-emerald-700 font-medium">Approved</span>
-          <div className="text-2xl font-black text-emerald-700 mt-1">{approved}</div>
-        </div>
-        <div className="bg-surface border border-line-border rounded-2xl p-4 shadow-subtle">
-          <span className="text-xs text-amber-700 font-medium">Pending Review</span>
-          <div className="text-2xl font-black text-amber-600 mt-1">{pending}</div>
-        </div>
-        <div className="bg-surface border border-line-border rounded-2xl p-4 shadow-subtle">
-          <span className="text-xs text-indigo-700 font-medium">Needs Correction</span>
-          <div className="text-2xl font-black text-indigo-600 mt-1">{correction}</div>
-        </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('ACTIVE')}
+          className={`text-left rounded-2xl p-4 shadow-subtle border transition-all cursor-pointer ${
+            statusFilter === 'ACTIVE'
+              ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/30'
+              : 'bg-surface border-line-border hover:border-emerald-500/40'
+          }`}
+        >
+          <span className="text-xs text-emerald-700 font-medium">Active</span>
+          <div className="text-2xl font-black text-emerald-700 mt-1">{activeCount}</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('INACTIVE')}
+          className={`text-left rounded-2xl p-4 shadow-subtle border transition-all cursor-pointer ${
+            statusFilter === 'INACTIVE'
+              ? 'bg-gray-100 border-gray-400 ring-2 ring-gray-400/30'
+              : 'bg-surface border-line-border hover:border-gray-400'
+          }`}
+        >
+          <span className="text-xs text-content-secondary font-medium">Inactive (Closed)</span>
+          <div className="text-2xl font-black text-content-main mt-1">{inactiveCount}</div>
+        </button>
       </div>
 
       {/* Submissions List */}
       <div className="space-y-4">
-        <h2 className="text-lg font-bold text-content-main">My Price Observation History</h2>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h2 className="text-lg font-bold text-content-main">
+            My Price Observation History
+            {statusFilter !== 'ALL' && (
+              <span className="text-xs font-semibold ml-2 text-primary-dark">
+                (Filtered by {statusFilter.replace('_', ' ')})
+              </span>
+            )}
+          </h2>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Filter by product or market..."
+              className="px-3 py-1.5 text-xs rounded-xl border border-line-border bg-surface focus:outline-none focus:border-primary"
+            />
+            {statusFilter !== 'ALL' && (
+              <button
+                onClick={() => setStatusFilter('ALL')}
+                className="text-xs text-primary font-semibold hover:underline cursor-pointer shrink-0"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
 
         {isLoading ? (
           <div className="space-y-3">
@@ -174,83 +245,116 @@ export const ContributorProfilePage: React.FC = () => {
           </div>
         ) : myReports && myReports.length > 0 ? (
           <div className="space-y-3">
-            {myReports.map((report) => (
-              <div
-                key={report.id}
-                className="bg-surface border border-line-border rounded-2xl p-5 shadow-subtle hover:shadow-card transition-all space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-bold text-content-main text-base">{report.product.name}</h3>
-                    <div className="flex items-center gap-1.5 text-xs text-content-secondary mt-0.5">
-                      <Store className="w-3.5 h-3.5 text-primary" />
-                      <span>{report.market.name}</span>
-                      <span>•</span>
-                      <Calendar className="w-3.5 h-3.5 text-content-muted" />
-                      <span>
-                        Observed:{' '}
-                        {new Date(report.observationDate).toLocaleDateString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {getStatusBadge(report.status)}
-                    {(report.status === 'PENDING' || report.status === 'NEEDS_CORRECTION') && (
-                      <button
-                        onClick={() => handleOpenEdit(report)}
-                        className="px-3 py-1 bg-surface-subtle hover:bg-line-border text-content-main rounded-lg text-xs font-semibold transition-colors flex items-center gap-1"
-                      >
-                        <Edit3 className="w-3.5 h-3.5 text-primary" />
-                        <span>Edit</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="bg-surface-subtle rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div>
-                    <span className="text-content-secondary">Reported Price:</span>{' '}
-                    <strong className="text-primary-dark font-bold text-sm">
-                      {report.originalPrice.toFixed(2)} ETB /{' '}
-                      {report.quantity > 1 ? `${report.quantity} ` : ''}
-                      {report.originalUnit?.symbol}
-                    </strong>
-                  </div>
-
-                  {report.normalizedPrice && (
+            {myReports
+              .filter((r) => {
+                if (statusFilter === 'ACTIVE') return r.isActive !== false;
+                if (statusFilter === 'INACTIVE') return r.isActive === false;
+                return true;
+              })
+              .filter((r) => {
+                if (!searchTerm.trim()) return true;
+                const q = searchTerm.toLowerCase();
+                return (
+                  r.product.name.toLowerCase().includes(q) ||
+                  r.market.name.toLowerCase().includes(q)
+                );
+              })
+              .map((report) => (
+                <div
+                  key={report.id}
+                  className="bg-surface border border-line-border rounded-2xl p-5 shadow-subtle hover:shadow-card transition-all space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                     <div>
-                      <span className="text-content-secondary">Normalized:</span>{' '}
-                      <strong className="text-content-main font-semibold">
-                        {report.normalizedPrice.toFixed(2)} ETB/{report.normalizedUnit?.symbol}
+                      <h3 className="font-bold text-content-main text-base">{report.product.name}</h3>
+                      <div className="flex items-center gap-1.5 text-xs text-content-secondary mt-0.5">
+                        <Store className="w-3.5 h-3.5 text-primary" />
+                        <span>{report.market.name}</span>
+                        <span>•</span>
+                        <Calendar className="w-3.5 h-3.5 text-content-muted" />
+                        <span>
+                          Observed:{' '}
+                          {new Date(report.observationDate).toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
+                        </span>
+                      </div>
+                    </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {getStatusBadge(report.isActive !== false)}
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(report)}
+                      className="px-3 py-1 bg-surface-subtle hover:bg-line-border text-content-main rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-primary" />
+                      <span>{report.isActive === false ? 'Resubmit / Update' : 'Update Price'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={toggleActiveMutation.isPending}
+                      onClick={() =>
+                        toggleActiveMutation.mutate({
+                          id: report.id,
+                          isActive: report.isActive === false,
+                        })
+                      }
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        report.isActive === false
+                          ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                          : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                      }`}
+                    >
+                      {report.isActive === false ? 'Set Active' : 'Inactive'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleteMutation.isPending}
+                      onClick={() => {
+                        if (window.confirm('Delete this submission?')) {
+                          deleteMutation.mutate(report.id);
+                        }
+                      }}
+                      className="px-3 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </div>
+
+                  <div className="bg-surface-subtle rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div>
+                      <span className="text-content-secondary">Reported Price:</span>{' '}
+                      <strong className="text-primary-dark font-bold text-sm">
+                        {report.originalPrice.toFixed(2)} ETB /{' '}
+                        {report.quantity > 1 ? `${report.quantity} ` : ''}
+                        {report.originalUnit?.symbol}
                       </strong>
                     </div>
-                  )}
 
-                  <div className="text-[11px] text-content-muted">
-                    Submitted: {new Date(report.createdAt).toLocaleDateString()}
-                  </div>
-                </div>
-
-                {/* Moderation Feedback Area if rejected or correction requested */}
-                {report.moderationReason && (
-                  <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
-                    <div className="flex items-center gap-1.5 font-semibold text-amber-800">
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>Moderation Feedback:</span>
-                    </div>
-                    <p className="pl-5 leading-relaxed">{report.moderationReason}</p>
-                    {report.status === 'NEEDS_CORRECTION' && (
-                      <p className="pl-5 text-[11px] text-indigo-700 font-medium">
-                        Click "Edit" above to revise the price or quantity and resubmit for review.
-                      </p>
+                    {report.normalizedPrice && (
+                      <div>
+                        <span className="text-content-secondary">Normalized:</span>{' '}
+                        <strong className="text-content-main font-semibold">
+                          {report.normalizedPrice.toFixed(2)} ETB/{report.normalizedUnit?.symbol}
+                        </strong>
+                      </div>
                     )}
+
+                    <div className="text-[11px] text-content-muted">
+                      Submitted: {new Date(report.createdAt).toLocaleDateString()}
+                    </div>
+                  </div>
+
+                {/* Notes */}
+                {report.notes && (
+                  <div className="p-3 bg-surface-subtle rounded-xl text-xs text-content-secondary">
+                    <span className="font-semibold text-content-main">Notes:</span> {report.notes}
                   </div>
                 )}
+                </div>
               </div>
             ))}
           </div>
